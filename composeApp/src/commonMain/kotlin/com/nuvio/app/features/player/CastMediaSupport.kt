@@ -1,0 +1,33 @@
+package com.nuvio.app.features.player
+
+/**
+ * Returns a MIME type understood by the default Google Cast receiver.
+ * Some providers use extensionless signed URLs, so use the provider's filename
+ * hint as a fallback rather than rejecting an otherwise identifiable media file.
+ */
+internal fun castContentTypeForUrl(url: String, filenameHint: String? = null): String? {
+    if (url.isBlank() || url != url.trim()) return null
+    if (!url.startsWith("http://", ignoreCase = true) &&
+        !url.startsWith("https://", ignoreCase = true)
+    ) return null
+
+    fun extensionOf(value: String): String {
+        val path = value.substringBefore('#').substringBefore('?')
+        return path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+    }
+
+    val extension = extensionOf(url).ifBlank { extensionOf(filenameHint.orEmpty()) }
+    return when (extension) {
+        "m3u8" -> "application/x-mpegURL"
+        "mpd" -> "application/dash+xml"
+        "mp4", "m4v" -> "video/mp4"
+        "webm" -> "video/webm"
+        "ts", "m2ts" -> "video/mp2t"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "aac" -> "audio/aac"
+        "ogg", "oga" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        else -> null
+    }
+}
