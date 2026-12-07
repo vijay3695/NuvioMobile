@@ -12,6 +12,11 @@ class CastMediaSupportTest {
         assertEquals("video/mp4", castContentTypeForUrl("https://cdn.example/movie.mp4"))
         assertEquals("video/mp4", castContentTypeForUrl("https://cdn.example/movie.m4v"))
         assertEquals("video/webm", castContentTypeForUrl("http://cdn.example/movie.webm"))
+        assertEquals("video/mp2t", castContentTypeForUrl("https://cdn.example/segment.ts"))
+        assertEquals("audio/mpeg", castContentTypeForUrl("https://cdn.example/audio.mp3"))
+        assertEquals("audio/mp4", castContentTypeForUrl("https://cdn.example/audio.m4a"))
+        assertEquals("audio/ogg", castContentTypeForUrl("https://cdn.example/audio.ogg"))
+        assertEquals("audio/wav", castContentTypeForUrl("https://cdn.example/audio.wav"))
     }
 
     @Test
