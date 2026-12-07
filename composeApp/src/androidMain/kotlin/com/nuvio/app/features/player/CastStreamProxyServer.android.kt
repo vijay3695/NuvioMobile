@@ -88,12 +88,44 @@ internal class CastStreamProxyServer(
             return try {
                 client.newCall(builder.method(method, null).build()).execute().use { response ->
                     normalizeCastMimeType(response.header("Content-Type"))
+                        ?: response.header("Content-Disposition")
+                            ?.let(::mimeTypeFromContentDisposition)
+                        ?: if (method == "GET") sniffCastMimeType(response.body?.byteStream()) else null
                 }
             } catch (_: Exception) {
                 null
             }
         }
         return request("HEAD") ?: request("GET")
+    }
+
+    private fun mimeTypeFromContentDisposition(value: String): String? {
+        val filename = Regex("""filename\*?=(?:UTF-8''|")?([^";]+)""", RegexOption.IGNORE_CASE)
+            .find(value)?.groupValues?.getOrNull(1)?.trim('"')
+            ?: return null
+        return castContentTypeForUrl("https://cast.invalid/$filename")
+    }
+
+    private fun sniffCastMimeType(input: java.io.InputStream?): String? {
+        if (input == null) return null
+        val bytes = ByteArray(16)
+        val count = runCatching { input.read(bytes) }.getOrDefault(-1)
+        if (count < 4) return null
+        fun ascii(offset: Int, value: String): Boolean {
+            val expected = value.toByteArray(Charsets.US_ASCII)
+            return offset + expected.size <= count &&
+                expected.indices.all { bytes[offset + it] == expected[it] }
+        }
+        return when {
+            ascii(4, "ftyp") -> "video/mp4"
+            bytes[0] == 0x1A.toByte() && bytes[1] == 0x45.toByte() &&
+                bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte() -> null
+            bytes[0] == 0x47.toByte() -> "video/mp2t"
+            ascii(0, "ID3") -> "audio/mpeg"
+            (bytes[0].toInt() and 0xFF) == 0xFF &&
+                (bytes[1].toInt() and 0xF6) == 0xF0 -> "audio/aac"
+            else -> null
+        }
     }
 
     private fun normalizeCastMimeType(value: String?): String? = when (value?.substringBefore(';')?.trim()?.lowercase()) {
