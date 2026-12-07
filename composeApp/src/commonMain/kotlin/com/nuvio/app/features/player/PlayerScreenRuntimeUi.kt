@@ -266,14 +266,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     if (resumePlayback) playerController?.play() else playerController?.pause()
                 },
                 onRemotePlaybackSnapshot = { remoteSnapshot ->
-                    // Feed the TV's authoritative position into Nuvio's normal progress pipeline.
-                    // That pipeline persists periodically and flushes on pause/stop/exit.
-                    playbackSnapshot = remoteSnapshot.copy(
+                    // Feed the TV's authoritative position through the same snapshot updater
+                    // as local playback so timestamps, duration fallback and derived UI state
+                    // remain consistent while the phone player is paused.
+                    val snapshot = remoteSnapshot.copy(
                         durationMs = remoteSnapshot.durationMs.takeIf { it > 0L }
                             ?: playbackSnapshot.durationMs,
                     )
-                    playbackSnapshotKey = activePlaybackKey
-                    if (remoteSnapshot.isPlaying) {
+                    if (updatePlaybackSnapshot(snapshot, playbackKey) && remoteSnapshot.isPlaying) {
                         // Cast position comes from the receiver, not the paused phone player.
                         // Persist it every 10 seconds so a process death cannot lose a long session.
                         persistPlaybackProgressTick(minimumIntervalMs = 10_000L)
