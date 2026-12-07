@@ -84,8 +84,8 @@ actual fun PlatformCastSessionEffect(
         val listener = object : SessionManagerListener<CastSession> {
             override fun onSessionStarted(session: CastSession, sessionId: String) {
                 val request = current.value
-                val contentType = castContentTypeForUrl(request.url, request.filenameHint)
-                if (!request.canCast || contentType == null) {
+                val guessedContentType = castContentTypeForUrl(request.url, request.filenameHint)
+                if (!request.canCast) {
                     request.onUnsupported()
                     castContext.sessionManager.endCurrentSession(true)
                     return
@@ -103,7 +103,7 @@ actual fun PlatformCastSessionEffect(
                         context = context.applicationContext,
                         sourceUrl = request.url,
                         sourceHeaders = request.headers,
-                        fallbackContentType = contentType,
+                        fallbackContentType = guessedContentType ?: "application/octet-stream",
                     ).also { streamProxy = it }
                 } catch (_: Exception) {
                     request.onUnsupported()
@@ -113,6 +113,14 @@ actual fun PlatformCastSessionEffect(
                 val receiverUrl = try {
                     proxy.startForReceiver()
                 } catch (_: Exception) {
+                    proxy.stop()
+                    streamProxy = null
+                    request.onUnsupported()
+                    castContext.sessionManager.endCurrentSession(true)
+                    return
+                }
+                val contentType = proxy.resolvedContentType
+                if (contentType == null) {
                     proxy.stop()
                     streamProxy = null
                     request.onUnsupported()
