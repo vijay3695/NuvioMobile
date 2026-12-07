@@ -49,7 +49,8 @@ class CastMediaSupportTest {
     fun restoresFromLatestKnownCastPositionWhenReceiverPositionIsUnavailable() {
         assertEquals(1_800_000L, castRestorePositionMs(null, 1_800_000L, 900_000L))
         assertEquals(900_000L, castRestorePositionMs(-1L, 0L, 900_000L))
-        assertEquals(0L, castRestorePositionMs(0L, 1_800_000L, 900_000L))
+        assertEquals(1_800_000L, castRestorePositionMs(0L, 1_800_000L, 900_000L))
+        assertEquals(0L, castRestorePositionMs(0L, 0L, 900_000L))
         assertEquals(0L, castRestorePositionMs(null, 0L, -1L))
         assertEquals(7_200_000L, castRestorePositionMs(0L, 1_800_000L, 900_000L, 7_200_000L))
     }
