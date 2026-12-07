@@ -54,3 +54,13 @@ internal fun castSubtitleContentTypeForUrl(url: String): String? {
 internal fun castSubtitleNeedsWebVttConversion(url: String): Boolean =
     url.substringBefore('#').substringBefore('?')
         .substringAfterLast('/').substringAfterLast('.', "").equals("srt", ignoreCase = true)
+
+
+/** Keeps the most recent TV position when Cast temporarily stops reporting a position. */
+internal fun castRestorePositionMs(
+    remotePositionMs: Long?,
+    lastKnownPositionMs: Long,
+    initialPositionMs: Long,
+): Long = remotePositionMs?.takeIf { it >= 0L }
+    ?: lastKnownPositionMs.takeIf { it > 0L }
+    ?: initialPositionMs.coerceAtLeast(0L)
