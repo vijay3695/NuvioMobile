@@ -15,6 +15,13 @@ class CastMediaSupportTest {
     }
 
     @Test
+    fun usesFilenameHintForExtensionlessSignedUrls() {
+        assertEquals("video/mp4", castContentTypeForUrl("https://cdn.example/play?id=123", "movie.mp4"))
+        assertEquals("application/x-mpegURL", castContentTypeForUrl("https://cdn.example/token/123", "master.m3u8"))
+        assertEquals("application/dash+xml", castContentTypeForUrl("https://cdn.example/manifest?id=1", "movie.mpd"))
+    }
+
+    @Test
     fun rejectsNonHttpAndUnknownMediaUrls() {
         assertNull(castContentTypeForUrl("magnet:?xt=urn:btih:abc"))
         assertNull(castContentTypeForUrl("ftp://cdn.example/movie.mp4"))
