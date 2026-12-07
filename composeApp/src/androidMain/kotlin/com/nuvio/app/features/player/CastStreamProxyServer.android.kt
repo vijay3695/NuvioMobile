@@ -84,7 +84,7 @@ internal class CastStreamProxyServer(
                     !name.equals("Host", true) && !name.equals("Range", true)
                 ) builder.header(name, value)
             }
-            if (method == "GET") builder.header("Range", "bytes=0-0")
+            if (method == "GET") builder.header("Range", "bytes=0-31")
             return try {
                 client.newCall(builder.method(method, null).build()).execute().use { response ->
                     normalizeCastMimeType(response.header("Content-Type"))
