@@ -388,6 +388,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         title = title,
         positionMs = playbackSnapshot.positionMs,
         headers = activeSourceHeaders,
+        filenameHint = activeStream?.behaviorHints?.filename ?: activeSourceFilename,
         canCast = canCastCurrentSource,
         wasPlaying = shouldPlay,
         onPauseLocal = {
