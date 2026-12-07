@@ -1,0 +1,74 @@
+name: Cast Debug APK Validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cast-debug-manual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test, build and verify Cast APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare runtime properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+            sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
+          else
+            touch local.properties
+          fi
+
+      - name: Run Cast URL regression tests
+        run: ./gradlew :composeApp:testAndroidHostTest --tests "com.nuvio.app.features.player.CastMediaSupportTest" -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+
+      - name: Build fullDebug APK
+        run: ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+
+      - name: Verify APK package and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          test -s "$APK"
+          unzip -t "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          "$AAPT" dump badging "$APK" | tee "$RUNNER_TEMP/apk-badging.txt"
+          grep -q '^package: name=' "$RUNNER_TEMP/apk-badging.txt"
+          "$APKSIGNER" verify --verbose "$APK"
+          sha256sum "$APK" | tee "$RUNNER_TEMP/apk-sha256.txt"
+          stat -c 'APK size: %s bytes' "$APK" | tee "$RUNNER_TEMP/apk-size.txt"
+          cat "$RUNNER_TEMP/apk-sha256.txt" "$RUNNER_TEMP/apk-size.txt" > build-verification.txt
+
+      - name: Upload verified APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-cast-full-debug-${{ github.sha }}
+          path: |
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+            build-verification.txt
+          archive: true
+          if-no-files-found: error
+          retention-days: 14
