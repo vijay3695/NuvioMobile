@@ -96,8 +96,8 @@ actual fun PlatformCastSessionEffect(
             val duration = remote.streamDuration.takeIf { it > 0L } ?: 0L
             val isEnded = state == MediaStatus.PLAYER_STATE_IDLE &&
                 remote.idleReason == MediaStatus.IDLE_REASON_FINISHED
-            val position = remote.approximateStreamPosition.takeIf { it >= 0L }
-                ?: duration.takeIf { isEnded && it > 0L }
+            val position = duration.takeIf { isEnded && it > 0L }
+                ?: remote.approximateStreamPosition.takeIf { it >= 0L }
                 ?: return
             latestRemotePositionMs = position
             current.value.onRemotePlaybackSnapshot(
@@ -136,6 +136,10 @@ actual fun PlatformCastSessionEffect(
                     remotePositionMs = remoteClient?.approximateStreamPosition,
                     lastKnownPositionMs = latestRemotePositionMs,
                     initialPositionMs = localStartPositionMs,
+                    endedPositionMs = remoteClient?.takeIf {
+                        it.playerState == MediaStatus.PLAYER_STATE_IDLE &&
+                            it.idleReason == MediaStatus.IDLE_REASON_FINISHED
+                    }?.streamDuration,
                 )
             } else {
                 localStartPositionMs
