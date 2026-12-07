@@ -142,6 +142,19 @@ internal class CastStreamProxyServer(
         else -> null
     }
 
+    /**
+     * Prefer a recognized upstream MIME type, but do not let generic values such
+     * as application/octet-stream override a known URL/filename type. Cast's
+     * default receiver is sensitive to the manifest/media MIME it receives.
+     */
+    private fun responseContentType(upstream: okhttp3.Response, target: String): String {
+        return normalizeCastMimeType(upstream.header("Content-Type"))
+            ?: castContentTypeForUrl(target)
+            ?: resolvedContentType
+            ?: upstream.header("Content-Type")?.substringBefore(';')?.trim()
+            ?: fallbackContentType
+    }
+
     private fun proxyRequest(session: IHTTPSession, target: String): Response {
         val isHead = session.method == Method.HEAD
         if (!isHead && session.method != Method.GET) {
@@ -180,7 +193,7 @@ internal class CastStreamProxyServer(
         if (body == null || isHead) {
             val upstreamLength = body?.contentLength() ?: -1L
             body?.close()
-            val mimeType = upstream.header("Content-Type") ?: fallbackContentType
+            val mimeType = responseContentType(upstream, target)
             val result = if (isHead && upstreamLength >= 0L) {
                 newFixedLengthResponse(
                     status,
@@ -196,7 +209,7 @@ internal class CastStreamProxyServer(
             return result
         }
 
-        val contentType = upstream.header("Content-Type") ?: fallbackContentType
+        val contentType = responseContentType(upstream, target)
         val isPlaylist = contentType.contains("mpegurl", true) ||
             target.substringBefore('?').endsWith(".m3u8", true)
         if (isPlaylist && upstream.isSuccessful) {
