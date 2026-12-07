@@ -108,20 +108,47 @@ internal class CastStreamProxyServer(
 
     private fun sniffCastMimeType(input: java.io.InputStream?): String? {
         if (input == null) return null
-        val bytes = ByteArray(16)
-        val count = runCatching { input.read(bytes) }.getOrDefault(-1)
+        // Content-Type and URL extensions are often stripped by signed/CDN URLs.
+        // Read a small prefix so we can identify common Cast manifests/containers.
+        val bytes = ByteArray(128)
+        var count = 0
+        while (count < bytes.size) {
+            val read = runCatching { input.read(bytes, count, bytes.size - count) }.getOrDefault(-1)
+            if (read <= 0) break
+            count += read
+        }
         if (count < 4) return null
+
         fun ascii(offset: Int, value: String): Boolean {
             val expected = value.toByteArray(Charsets.US_ASCII)
             return offset + expected.size <= count &&
                 expected.indices.all { bytes[offset + it] == expected[it] }
         }
+        fun containsAscii(value: String): Boolean {
+            val expected = value.toByteArray(Charsets.US_ASCII)
+            if (expected.size > count) return false
+            return (0..count - expected.size).any { offset ->
+                expected.indices.all { index ->
+                    bytes[offset + index].toInt().toChar().equals(expected[index].toInt().toChar(), ignoreCase = true)
+                }
+            }
+        }
+
+        val prefix = String(bytes, 0, count, Charsets.US_ASCII).trimStart('\uFEFF', ' ', '\\t', '\\r', '\\n')
         return when {
+            ascii(0, "#EXTM3U") -> "application/x-mpegURL"
+            // DASH manifests are XML and contain an MPD root element.
+            prefix.startsWith("<?xml", true) && containsAscii("<MPD") ||
+                prefix.startsWith("<MPD", true) ||
+                prefix.startsWith("<mpd", true) -> "application/dash+xml"
             ascii(4, "ftyp") -> "video/mp4"
             bytes[0] == 0x1A.toByte() && bytes[1] == 0x45.toByte() &&
-                bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte() -> null
+                bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte() ->
+                if (containsAscii("webm")) "video/webm" else null
             bytes[0] == 0x47.toByte() -> "video/mp2t"
             ascii(0, "ID3") -> "audio/mpeg"
+            (bytes[0].toInt() and 0xFF) == 0xFF &&
+                (bytes[1].toInt() and 0xE0) == 0xE0 -> "audio/mpeg"
             (bytes[0].toInt() and 0xFF) == 0xFF &&
                 (bytes[1].toInt() and 0xF6) == 0xF0 -> "audio/aac"
             else -> null
