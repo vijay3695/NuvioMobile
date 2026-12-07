@@ -58,6 +58,7 @@ actual fun PlatformCastSessionEffect(
         if (castContext == null) return@DisposableEffect onDispose {}
 
         var remoteClient: RemoteMediaClient? = null
+        var streamProxy: CastStreamProxyServer? = null
         var localPlaybackWasPaused = false
         var localPlaybackShouldResume = false
         var localStartPositionMs = 0L
@@ -65,6 +66,8 @@ actual fun PlatformCastSessionEffect(
         var restoreLocal: ((Long, Boolean) -> Unit)? = null
 
         fun restoreLocalPlayback() {
+            streamProxy?.stop()
+            streamProxy = null
             if (!localPlaybackWasPaused) return
             val remotePosition = if (remoteLoadSucceeded) {
                 remoteClient?.approximateStreamPosition?.takeIf { it >= 0L } ?: localStartPositionMs
@@ -82,7 +85,7 @@ actual fun PlatformCastSessionEffect(
             override fun onSessionStarted(session: CastSession, sessionId: String) {
                 val request = current.value
                 val contentType = castContentTypeForUrl(request.url, request.filenameHint)
-                if (!request.canCast || request.headers.isNotEmpty() || contentType == null) {
+                if (!request.canCast || contentType == null) {
                     request.onUnsupported()
                     castContext.sessionManager.endCurrentSession(true)
                     return
@@ -90,6 +93,28 @@ actual fun PlatformCastSessionEffect(
 
                 val client = session.remoteMediaClient
                 if (client == null) {
+                    request.onUnsupported()
+                    castContext.sessionManager.endCurrentSession(true)
+                    return
+                }
+
+                val proxy = try {
+                    CastStreamProxyServer(
+                        context = context.applicationContext,
+                        sourceUrl = request.url,
+                        sourceHeaders = request.headers,
+                        fallbackContentType = contentType,
+                    ).also { streamProxy = it }
+                } catch (_: Exception) {
+                    request.onUnsupported()
+                    castContext.sessionManager.endCurrentSession(true)
+                    return
+                }
+                val receiverUrl = try {
+                    proxy.startForReceiver()
+                } catch (_: Exception) {
+                    proxy.stop()
+                    streamProxy = null
                     request.onUnsupported()
                     castContext.sessionManager.endCurrentSession(true)
                     return
@@ -106,7 +131,7 @@ actual fun PlatformCastSessionEffect(
                 val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
                     putString(MediaMetadata.KEY_TITLE, request.title)
                 }
-                val media = MediaInfo.Builder(request.url)
+                val media = MediaInfo.Builder(receiverUrl)
                     .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
                     .setContentType(contentType)
                     .setMetadata(metadata)
