@@ -16,6 +16,12 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 actual fun PlatformCastAction(modifier: Modifier) {
@@ -58,6 +64,7 @@ actual fun PlatformCastSessionEffect(
     DisposableEffect(castContext) {
         if (castContext == null) return@DisposableEffect onDispose {}
 
+        val castScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var remoteClient: RemoteMediaClient? = null
         var streamProxy: CastStreamProxyServer? = null
         var localPlaybackWasPaused = false
@@ -112,51 +119,63 @@ actual fun PlatformCastSessionEffect(
                     castContext.sessionManager.endCurrentSession(true)
                     return
                 }
-                val receiverUrl = try {
-                    proxy.startForReceiver()
-                } catch (_: Exception) {
-                    proxy.stop()
-                    streamProxy = null
-                    request.onUnsupported()
-                    castContext.sessionManager.endCurrentSession(true)
-                    return
-                }
-                val contentType = proxy.resolvedContentType
-                if (contentType == null) {
-                    proxy.stop()
-                    streamProxy = null
-                    request.onUnsupported()
-                    castContext.sessionManager.endCurrentSession(true)
-                    return
-                }
 
-                remoteClient = client
-                localPlaybackShouldResume = request.wasPlaying
-                localStartPositionMs = request.positionMs.coerceAtLeast(0L)
-                remoteLoadSucceeded = false
-                restoreLocal = request.onRestoreLocal
-                localPlaybackWasPaused = true
-                request.onPauseLocal()
+                castScope.launch {
+                    val receiverUrl = try {
+                        withContext(Dispatchers.IO) { proxy.startForReceiver() }
+                    } catch (_: Exception) {
+                        proxy.stop()
+                        if (streamProxy === proxy) streamProxy = null
+                        if (castContext.sessionManager.currentCastSession === session) {
+                            request.onUnsupported()
+                            castContext.sessionManager.endCurrentSession(true)
+                        }
+                        return@launch
+                    }
 
-                val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
-                    putString(MediaMetadata.KEY_TITLE, request.title)
-                }
-                val media = MediaInfo.Builder(receiverUrl)
-                    .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-                    .setContentType(contentType)
-                    .setMetadata(metadata)
-                    .build()
+                    if (castContext.sessionManager.currentCastSession !== session || !session.isConnected) {
+                        proxy.stop()
+                        if (streamProxy === proxy) streamProxy = null
+                        return@launch
+                    }
 
-                client.load(
-                    MediaLoadRequestData.Builder()
-                        .setMediaInfo(media)
-                        .setAutoplay(request.wasPlaying)
-                        .setCurrentTime(request.positionMs.coerceAtLeast(0L))
-                        .build(),
-                ).setResultCallback { result ->
-                    remoteLoadSucceeded = result.status.isSuccess
-                    if (!result.status.isSuccess) {
+                    val contentType = proxy.resolvedContentType
+                    if (contentType == null) {
+                        proxy.stop()
+                        if (streamProxy === proxy) streamProxy = null
+                        request.onUnsupported()
                         castContext.sessionManager.endCurrentSession(true)
+                        return@launch
+                    }
+
+                    remoteClient = client
+                    localPlaybackShouldResume = request.wasPlaying
+                    localStartPositionMs = request.positionMs.coerceAtLeast(0L)
+                    remoteLoadSucceeded = false
+                    restoreLocal = request.onRestoreLocal
+                    localPlaybackWasPaused = true
+                    request.onPauseLocal()
+
+                    val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
+                        putString(MediaMetadata.KEY_TITLE, request.title)
+                    }
+                    val media = MediaInfo.Builder(receiverUrl)
+                        .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+                        .setContentType(contentType)
+                        .setMetadata(metadata)
+                        .build()
+
+                    client.load(
+                        MediaLoadRequestData.Builder()
+                            .setMediaInfo(media)
+                            .setAutoplay(request.wasPlaying)
+                            .setCurrentTime(request.positionMs.coerceAtLeast(0L))
+                            .build(),
+                    ).setResultCallback { result ->
+                        remoteLoadSucceeded = result.status.isSuccess
+                        if (!result.status.isSuccess) {
+                            castContext.sessionManager.endCurrentSession(true)
+                        }
                     }
                 }
             }
@@ -184,6 +203,7 @@ actual fun PlatformCastSessionEffect(
         castContext.sessionManager.addSessionManagerListener(listener, CastSession::class.java)
         onDispose {
             castContext.sessionManager.removeSessionManagerListener(listener, CastSession::class.java)
+            castScope.cancel()
             restoreLocalPlayback()
         }
     }
