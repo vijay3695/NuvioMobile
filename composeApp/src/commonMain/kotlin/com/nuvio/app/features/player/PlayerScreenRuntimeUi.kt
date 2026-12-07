@@ -229,8 +229,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 headers = activeSourceHeaders,
                 responseHeaders = activeSourceResponseHeaders,
                 filenameHint = activeTorrentFilename ?: activeSourceFilename ?: activeStreamFilename,
-                canCast = playerSurfaceSourceUrl.startsWith("http://", ignoreCase = true) ||
-                    playerSurfaceSourceUrl.startsWith("https://", ignoreCase = true),
+                canCast = (
+                    playerSurfaceSourceUrl.startsWith("http://", ignoreCase = true) ||
+                        playerSurfaceSourceUrl.startsWith("https://", ignoreCase = true)
+                    ) &&
+                    activeSourceAudioUrl.isNullOrBlank() &&
+                    activeStream?.behaviorHints?.clearKeys.isNullOrEmpty(),
                 wasPlaying = shouldPlay,
                 onPauseLocal = {
                     shouldPlay = false
