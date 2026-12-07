@@ -31,3 +31,9 @@ internal fun castContentTypeForUrl(url: String, filenameHint: String? = null): S
         else -> null
     }
 }
+
+/** Resolves entity length for both GET and HEAD responses without treating HEAD as empty. */
+internal fun castResponseEntityLength(bodyLength: Long?, contentLengthHeader: String?): Long =
+    bodyLength?.takeIf { it >= 0L }
+        ?: contentLengthHeader?.toLongOrNull()?.takeIf { it >= 0L }
+        ?: -1L
