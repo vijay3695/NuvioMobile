@@ -265,10 +265,10 @@ internal class CastStreamProxyServer(
             // OkHttp deliberately exposes no response body for HEAD requests. The
             // entity length is still present in the upstream headers; using
             // body.contentLength() here incorrectly reports zero to Cast receivers.
-            val upstreamLength = body?.contentLength()
-                ?.takeIf { it >= 0L }
-                ?: upstream.header("Content-Length")?.toLongOrNull()
-                ?: -1L
+            val upstreamLength = castResponseEntityLength(
+                bodyLength = body?.contentLength(),
+                contentLengthHeader = upstream.header("Content-Length"),
+            )
             body?.close()
             val mimeType = responseContentType(upstream, target)
             val result = if (isHead && upstreamLength >= 0L) {
