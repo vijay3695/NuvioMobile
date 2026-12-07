@@ -59,12 +59,17 @@ actual fun PlatformCastSessionEffect(
         var remoteClient: RemoteMediaClient? = null
         var localPlaybackWasPaused = false
         var localPlaybackShouldResume = false
+        var localStartPositionMs = 0L
+        var remoteLoadSucceeded = false
         var restoreLocal: ((Long, Boolean) -> Unit)? = null
 
         fun restoreLocalPlayback() {
             if (!localPlaybackWasPaused) return
-            val remotePosition = remoteClient?.approximateStreamPosition?.coerceAtLeast(0L)
-                ?: current.value.positionMs
+            val remotePosition = if (remoteLoadSucceeded) {
+                remoteClient?.approximateStreamPosition?.takeIf { it >= 0L } ?: localStartPositionMs
+            } else {
+                localStartPositionMs
+            }
             restoreLocal?.invoke(remotePosition, localPlaybackShouldResume)
             localPlaybackWasPaused = false
             localPlaybackShouldResume = false
@@ -91,6 +96,8 @@ actual fun PlatformCastSessionEffect(
 
                 remoteClient = client
                 localPlaybackShouldResume = request.wasPlaying
+                localStartPositionMs = request.positionMs.coerceAtLeast(0L)
+                remoteLoadSucceeded = false
                 restoreLocal = request.onRestoreLocal
                 localPlaybackWasPaused = true
                 request.onPauseLocal()
@@ -111,6 +118,7 @@ actual fun PlatformCastSessionEffect(
                         .setCurrentTime(request.positionMs.coerceAtLeast(0L))
                         .build(),
                 ).setResultCallback { result ->
+                    remoteLoadSucceeded = result.status.isSuccess
                     if (!result.status.isSuccess) {
                         castContext.sessionManager.endCurrentSession(true)
                     }
@@ -127,6 +135,8 @@ actual fun PlatformCastSessionEffect(
                 val request = current.value
                 remoteClient = session.remoteMediaClient
                 localPlaybackShouldResume = request.wasPlaying
+                localStartPositionMs = request.positionMs.coerceAtLeast(0L)
+                remoteLoadSucceeded = remoteClient?.mediaInfo != null
                 restoreLocal = request.onRestoreLocal
                 localPlaybackWasPaused = true
                 request.onPauseLocal()
