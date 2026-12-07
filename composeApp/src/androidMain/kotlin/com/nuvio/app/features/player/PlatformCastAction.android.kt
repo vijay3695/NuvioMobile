@@ -39,6 +39,7 @@ actual fun PlatformCastSessionEffect(
     title: String,
     positionMs: Long,
     headers: Map<String, String>,
+    responseHeaders: Map<String, String>,
     filenameHint: String?,
     canCast: Boolean,
     wasPlaying: Boolean,
@@ -48,7 +49,7 @@ actual fun PlatformCastSessionEffect(
 ) {
     val context = LocalContext.current
     val current = rememberUpdatedState(
-        CastRequest(url, title, positionMs, headers, filenameHint, canCast, wasPlaying, onPauseLocal, onRestoreLocal, onUnsupported),
+        CastRequest(url, title, positionMs, headers, responseHeaders, filenameHint, canCast, wasPlaying, onPauseLocal, onRestoreLocal, onUnsupported),
     )
     val castContext = remember(context.applicationContext) {
         runCatching { CastContext.getSharedInstance(context.applicationContext) }.getOrNull()
@@ -103,6 +104,7 @@ actual fun PlatformCastSessionEffect(
                         context = context.applicationContext,
                         sourceUrl = request.url,
                         sourceHeaders = request.headers,
+                        responseHeaders = request.responseHeaders,
                         fallbackContentType = guessedContentType ?: "application/octet-stream",
                     ).also { streamProxy = it }
                 } catch (_: Exception) {
@@ -192,6 +194,7 @@ private data class CastRequest(
     val title: String,
     val positionMs: Long,
     val headers: Map<String, String>,
+    val responseHeaders: Map<String, String>,
     val filenameHint: String?,
     val canCast: Boolean,
     val wasPlaying: Boolean,
