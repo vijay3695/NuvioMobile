@@ -25,6 +25,7 @@ internal class CastStreamProxyServer(
     private val context: Context,
     private val sourceUrl: String,
     private val sourceHeaders: Map<String, String>,
+    private val responseHeaders: Map<String, String>,
     private val fallbackContentType: String,
 ) : NanoHTTPD(availablePort()) {
 
@@ -205,6 +206,16 @@ internal class CastStreamProxyServer(
             upstream.header(name)?.let { response.addHeader(name, it) }
         }
         if (includeLength) upstream.header("Content-Length")?.let { response.addHeader("Content-Length", it) }
+        responseHeaders.forEach { (name, value) ->
+            if (name.isNotBlank() && value.isNotBlank() &&
+                !name.equals("Content-Length", true) &&
+                !name.equals("Content-Range", true) &&
+                !name.equals("Content-Type", true) &&
+                !name.equals("Content-Encoding", true) &&
+                !name.equals("Transfer-Encoding", true) &&
+                !name.equals("Connection", true)
+            ) response.addHeader(name, value)
+        }
         response.addHeader("Access-Control-Allow-Origin", "*")
         response.addHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
         response.addHeader("Access-Control-Allow-Headers", "Range, Accept, Origin, Content-Type")
