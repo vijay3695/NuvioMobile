@@ -132,9 +132,11 @@ actual fun PlatformCastSessionEffect(
             remoteStatusCallback = null
             if (!localPlaybackWasPaused) return
             val remotePosition = if (remoteLoadSucceeded) {
-                remoteClient?.approximateStreamPosition?.takeIf { it >= 0L }
-                    ?: latestRemotePositionMs.takeIf { it > 0L }
-                    ?: localStartPositionMs
+                castRestorePositionMs(
+                    remotePositionMs = remoteClient?.approximateStreamPosition,
+                    lastKnownPositionMs = latestRemotePositionMs,
+                    initialPositionMs = localStartPositionMs,
+                )
             } else {
                 localStartPositionMs
             }
