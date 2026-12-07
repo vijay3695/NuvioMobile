@@ -237,13 +237,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     activeSourceAudioUrl.isNullOrBlank() &&
                     activeStream?.behaviorHints?.clearKeys.isNullOrEmpty(),
                 wasPlaying = shouldPlay,
-                selectedAudioLanguage = (
-                    serverAudioTracks.firstOrNull { it.isSelected }
-                        ?: audioTracks.firstOrNull { it.index == selectedAudioIndex }
-                    )?.language,
+                selectedAudioLanguage = serverAudioTracks.firstOrNull { it.isSelected }
+                    ?.language?.takeIf { it.isNotBlank() }
+                    ?: audioTracks.firstOrNull { it.index == selectedAudioIndex }?.language,
                 selectedSubtitleUrl = selectedAddonSubtitle?.url,
                 selectedSubtitleLanguage = selectedAddonSubtitle?.language
-                    ?: serverSubtitleTracks.firstOrNull { it.isSelected }?.language
+                    ?: serverSubtitleTracks.firstOrNull { it.isSelected }?.language?.takeIf { it.isNotBlank() }
                     ?: subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }?.language,
                 selectedSubtitleLabel = selectedAddonSubtitle?.display,
                 onPauseLocal = {
