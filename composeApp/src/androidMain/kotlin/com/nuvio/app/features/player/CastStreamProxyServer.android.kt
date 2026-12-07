@@ -134,13 +134,11 @@ internal class CastStreamProxyServer(
             }
         }
 
-        val prefix = String(bytes, 0, count, Charsets.US_ASCII).trimStart('\uFEFF', ' ', '\\t', '\\r', '\\n')
+        val prefix = String(bytes, 0, count, Charsets.US_ASCII).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
         return when {
             ascii(0, "#EXTM3U") -> "application/x-mpegURL"
             // DASH manifests are XML and contain an MPD root element.
-            prefix.startsWith("<?xml", true) && containsAscii("<MPD") ||
-                prefix.startsWith("<MPD", true) ||
-                prefix.startsWith("<mpd", true) -> "application/dash+xml"
+            containsAscii("<MPD") || containsAscii("<mpd") -> "application/dash+xml"
             ascii(4, "ftyp") -> "video/mp4"
             bytes[0] == 0x1A.toByte() && bytes[1] == 0x45.toByte() &&
                 bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte() ->
