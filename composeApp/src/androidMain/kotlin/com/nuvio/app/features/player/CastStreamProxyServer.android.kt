@@ -38,9 +38,14 @@ internal class CastStreamProxyServer(
         .build()
 
     @Volatile private var closed = false
+    var resolvedContentType: String? = normalizeCastMimeType(fallbackContentType)
+        private set
 
     fun startForReceiver(): String {
         start(SOCKET_READ_TIMEOUT, false)
+        if (resolvedContentType == null) {
+            resolvedContentType = probeContentType()
+        }
         val ip = receiverReachableAddress()
             ?: run {
                 stop()
@@ -68,6 +73,40 @@ internal class CastStreamProxyServer(
             return response(Response.Status.BAD_REQUEST, "Unsupported media URL")
         }
         return proxyRequest(session, target)
+    }
+
+    private fun probeContentType(): String? {
+        fun request(method: String): String? {
+            val builder = Request.Builder().url(sourceUrl).header("Accept-Encoding", "identity")
+            sourceHeaders.forEach { (name, value) ->
+                if (name.isNotBlank() && value.isNotBlank() &&
+                    !name.equals("Host", true) && !name.equals("Range", true)
+                ) builder.header(name, value)
+            }
+            if (method == "GET") builder.header("Range", "bytes=0-0")
+            return try {
+                client.newCall(builder.method(method, null).build()).execute().use { response ->
+                    normalizeCastMimeType(response.header("Content-Type"))
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return request("HEAD") ?: request("GET")
+    }
+
+    private fun normalizeCastMimeType(value: String?): String? = when (value?.substringBefore(';')?.trim()?.lowercase()) {
+        "application/x-mpegurl", "application/vnd.apple.mpegurl" -> "application/x-mpegURL"
+        "application/dash+xml" -> "application/dash+xml"
+        "video/mp4" -> "video/mp4"
+        "video/webm" -> "video/webm"
+        "video/mp2t" -> "video/mp2t"
+        "audio/mpeg", "audio/mp3" -> "audio/mpeg"
+        "audio/aac" -> "audio/aac"
+        "audio/mp4" -> "audio/mp4"
+        "audio/ogg", "application/ogg" -> "audio/ogg"
+        "audio/wav", "audio/wave", "audio/x-wav" -> "audio/wav"
+        else -> null
     }
 
     private fun proxyRequest(session: IHTTPSession, target: String): Response {
