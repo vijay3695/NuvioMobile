@@ -18,6 +18,24 @@ data class PlayerAudioLevel(
 )
 
 @Composable
+expect fun PlatformCastAction(modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier)
+
+@Composable
+expect fun PlatformCastSessionEffect(
+    url: String,
+    title: String,
+    positionMs: Long,
+    headers: Map<String, String>,
+    responseHeaders: Map<String, String>,
+    filenameHint: String?,
+    canCast: Boolean,
+    wasPlaying: Boolean,
+    onPauseLocal: () -> Unit,
+    onRestoreLocal: (positionMs: Long, resumePlayback: Boolean) -> Unit,
+    onUnsupported: () -> Unit,
+)
+
+@Composable
 expect fun LockPlayerToLandscape()
 
 @Composable

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
@@ -222,6 +223,33 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
         if (playerSurfaceSourceUrl != null) {
+            PlatformCastSessionEffect(
+                url = playerSurfaceSourceUrl,
+                title = title,
+                positionMs = playbackSnapshot.positionMs,
+                headers = activeSourceHeaders,
+                responseHeaders = activeSourceResponseHeaders,
+                filenameHint = activeTorrentFilename ?: activeSourceFilename ?: activeStreamFilename,
+                canCast = (
+                    playerSurfaceSourceUrl.startsWith("http://", ignoreCase = true) ||
+                        playerSurfaceSourceUrl.startsWith("https://", ignoreCase = true)
+                    ) &&
+                    activeSourceAudioUrl.isNullOrBlank() &&
+                    activeStream?.behaviorHints?.clearKeys.isNullOrEmpty(),
+                wasPlaying = shouldPlay,
+                onPauseLocal = {
+                    shouldPlay = false
+                    playerController?.pause()
+                },
+                onRestoreLocal = { positionMs, resumePlayback ->
+                    playerController?.seekTo(positionMs)
+                    shouldPlay = resumePlayback
+                    if (resumePlayback) playerController?.play() else playerController?.pause()
+                },
+                onUnsupported = {
+                    NuvioToastController.show("This source cannot be played with Google Cast.")
+                },
+            )
             key(playbackKey) {
                 val active = remember { mutableStateOf(true) }
                 DisposableEffect(Unit) {
