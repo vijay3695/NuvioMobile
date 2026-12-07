@@ -63,6 +63,6 @@ internal fun castRestorePositionMs(
     initialPositionMs: Long,
     endedPositionMs: Long? = null,
 ): Long = endedPositionMs?.takeIf { it > 0L }
-    ?: remotePositionMs?.takeIf { it > 0L || lastKnownPositionMs <= 0L }
+    ?: remotePositionMs?.takeIf { it >= 0L && (it > 0L || lastKnownPositionMs <= 0L) }
     ?: lastKnownPositionMs.takeIf { it > 0L }
     ?: initialPositionMs.coerceAtLeast(0L)
