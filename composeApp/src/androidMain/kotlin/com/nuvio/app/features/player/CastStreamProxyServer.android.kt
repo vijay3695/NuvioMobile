@@ -205,7 +205,6 @@ internal class CastStreamProxyServer(
         listOf("Content-Range", "Accept-Ranges", "ETag", "Last-Modified", "Cache-Control").forEach { name ->
             upstream.header(name)?.let { response.addHeader(name, it) }
         }
-        if (includeLength) upstream.header("Content-Length")?.let { response.addHeader("Content-Length", it) }
         responseHeaders.forEach { (name, value) ->
             if (name.isNotBlank() && value.isNotBlank() &&
                 !name.equals("Content-Length", true) &&
