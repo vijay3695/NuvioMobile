@@ -376,7 +376,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val partyActive = partyState.party != null
     val playerBadges = rememberPlayerBadges()
     val castSessionSourceUrl = activeSourceUrl
-    val canCastCurrentSource = castContentTypeForUrl(activeSourceUrl) != null &&
+    val canCastCurrentSource = castContentTypeForUrl(activeSourceUrl, activeStream?.behaviorHints?.filename) != null &&
         activeTorrentInfoHash == null &&
         activeSourceAudioUrl == null &&
         activeSourceHeaders.isEmpty() &&
