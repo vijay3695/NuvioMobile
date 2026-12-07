@@ -4,9 +4,10 @@ on:
   push:
     branches:
       - fix/android-cast-tested
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: cast-debug-apk-${{ github.ref }}
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Test and build installable fullDebug APK
+    name: Test and publish installable fullDebug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,7 +36,7 @@ jobs:
         run: |
           if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
             printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
-            sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
+            sed -i -E '/^[[:space:]]*(sdk\\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
           else
             touch local.properties
           fi
@@ -64,13 +65,13 @@ jobs:
           stat -c 'APK size: %s bytes' "$APK" | tee "$RUNNER_TEMP/apk-size.txt"
           cat "$RUNNER_TEMP/apk-sha256.txt" "$RUNNER_TEMP/apk-size.txt" > build-verification.txt
 
-      - name: Upload verified APK
-        uses: actions/upload-artifact@v7
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: nuvio-cast-full-debug-${{ github.sha }}
-          path: |
+          tag_name: cast-debug-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Cast debug APK #${{ github.run_number }}
+          prerelease: true
+          files: |
             androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
             build-verification.txt
-          archive: true
-          if-no-files-found: error
-          retention-days: 14
