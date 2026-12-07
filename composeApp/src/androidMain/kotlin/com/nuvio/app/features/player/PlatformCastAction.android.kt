@@ -83,6 +83,9 @@ actual fun PlatformCastSessionEffect(
         var localPlaybackWasPaused = false
         var localPlaybackShouldResume = false
         var localStartPositionMs = 0L
+        // Keep the last receiver-reported position: Cast can briefly return -1 while
+        // disconnecting, and falling back to the original phone position would rewind.
+        var latestRemotePositionMs = 0L
         var remoteLoadSucceeded = false
         var restoreLocal: ((Long, Boolean) -> Unit)? = null
         var remoteProgressJob: Job? = null
@@ -96,6 +99,7 @@ actual fun PlatformCastSessionEffect(
             val position = remote.approximateStreamPosition.takeIf { it >= 0L }
                 ?: duration.takeIf { isEnded && it > 0L }
                 ?: return
+            latestRemotePositionMs = position
             current.value.onRemotePlaybackSnapshot(
                 PlayerPlaybackSnapshot(
                     isLoading = state == MediaStatus.PLAYER_STATE_BUFFERING,
@@ -128,7 +132,9 @@ actual fun PlatformCastSessionEffect(
             remoteStatusCallback = null
             if (!localPlaybackWasPaused) return
             val remotePosition = if (remoteLoadSucceeded) {
-                remoteClient?.approximateStreamPosition?.takeIf { it >= 0L } ?: localStartPositionMs
+                remoteClient?.approximateStreamPosition?.takeIf { it >= 0L }
+                    ?: latestRemotePositionMs.takeIf { it > 0L }
+                    ?: localStartPositionMs
             } else {
                 localStartPositionMs
             }
@@ -210,6 +216,7 @@ actual fun PlatformCastSessionEffect(
                     remoteClient = client
                     localPlaybackShouldResume = request.wasPlaying
                     localStartPositionMs = request.positionMs.coerceAtLeast(0L)
+                    latestRemotePositionMs = localStartPositionMs
                     remoteLoadSucceeded = false
                     restoreLocal = request.onRestoreLocal
                     localPlaybackWasPaused = true
@@ -315,6 +322,7 @@ actual fun PlatformCastSessionEffect(
                 remoteClient = session.remoteMediaClient
                 localPlaybackShouldResume = request.wasPlaying
                 localStartPositionMs = request.positionMs.coerceAtLeast(0L)
+                latestRemotePositionMs = localStartPositionMs
                 remoteLoadSucceeded = remoteClient?.mediaInfo != null
                 restoreLocal = request.onRestoreLocal
                 localPlaybackWasPaused = true
