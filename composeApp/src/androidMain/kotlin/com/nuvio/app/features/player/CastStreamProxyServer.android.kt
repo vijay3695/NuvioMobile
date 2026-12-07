@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.util.Base64
 import android.util.Log
 import fi.iki.elonen.NanoHTTPD
 import okhttp3.OkHttpClient
@@ -10,7 +11,6 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.URI
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -268,10 +268,10 @@ internal class CastStreamProxyServer(
         private fun availablePort(): Int = ServerSocket(0).use { it.localPort }
 
         private fun encode(value: String): String =
-            Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
+            Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
         private fun decode(value: String): String? = runCatching {
-            String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+            String(Base64.decode(value, Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8)
         }.getOrNull()
     }
 }
