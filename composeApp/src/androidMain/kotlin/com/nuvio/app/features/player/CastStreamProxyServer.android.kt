@@ -100,11 +100,11 @@ internal class CastStreamProxyServer(
             client.newCall(builder.build()).execute()
         } catch (error: Exception) {
             Log.w(TAG, "Upstream request failed: ${error.javaClass.simpleName}")
-            return response(Response.Status.BAD_GATEWAY, "Upstream request failed")
+            return response(Response.Status.INTERNAL_ERROR, "Upstream request failed")
         }
 
         val body = upstream.body
-        val status = Response.Status.lookup(upstream.code) ?: Response.Status.BAD_GATEWAY
+        val status = Response.Status.lookup(upstream.code) ?: Response.Status.INTERNAL_ERROR
         if (body == null || isHead) {
             body?.close()
             val result = newFixedLengthResponse(status, upstream.header("Content-Type") ?: fallbackContentType, "")
@@ -119,7 +119,7 @@ internal class CastStreamProxyServer(
         if (isPlaylist && upstream.isSuccessful) {
             val text = try { body.string() } catch (_: Exception) {
                 upstream.close()
-                return response(Response.Status.BAD_GATEWAY, "Could not read HLS playlist")
+                return response(Response.Status.INTERNAL_ERROR, "Could not read HLS playlist")
             }
             val rewritten = rewritePlaylist(text, target)
             val result = newFixedLengthResponse(status, "application/x-mpegURL", rewritten)
