@@ -178,8 +178,19 @@ internal class CastStreamProxyServer(
         val body = upstream.body
         val status = Response.Status.lookup(upstream.code) ?: Response.Status.INTERNAL_ERROR
         if (body == null || isHead) {
+            val upstreamLength = body?.contentLength() ?: -1L
             body?.close()
-            val result = newFixedLengthResponse(status, upstream.header("Content-Type") ?: fallbackContentType, "")
+            val mimeType = upstream.header("Content-Type") ?: fallbackContentType
+            val result = if (isHead && upstreamLength >= 0L) {
+                newFixedLengthResponse(
+                    status,
+                    mimeType,
+                    java.io.ByteArrayInputStream(byteArrayOf()),
+                    upstreamLength,
+                )
+            } else {
+                newFixedLengthResponse(status, mimeType, "")
+            }
             copyResponseHeaders(upstream, result)
             upstream.close()
             return result
