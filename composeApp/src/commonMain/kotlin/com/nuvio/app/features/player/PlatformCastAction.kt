@@ -14,6 +14,7 @@ expect fun PlatformCastSessionEffect(
     title: String,
     positionMs: Long,
     headers: Map<String, String>,
+    responseHeaders: Map<String, String>,
     filenameHint: String?,
     canCast: Boolean,
     wasPlaying: Boolean,
