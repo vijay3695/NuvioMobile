@@ -384,8 +384,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         castSourceUrl.startsWith("http://", ignoreCase = true) ||
             castSourceUrl.startsWith("https://", ignoreCase = true)
         ) &&
-        activeSourceAudioUrl == null &&
-        activeStream?.behaviorHints?.clearKeys == null
+        activeSourceAudioUrl.isNullOrBlank() &&
+        activeStream?.behaviorHints?.clearKeys.isNullOrEmpty()
     PlatformCastSessionEffect(
         url = castSourceUrl,
         title = title,
