@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
@@ -374,6 +375,41 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
     val playerBadges = rememberPlayerBadges()
+    val castSessionSourceUrl = activeSourceUrl
+    val castSourceUrl = (p2pStreamingState as? P2pStreamingState.Streaming)?.localUrl ?: activeSourceUrl
+    // The Android Cast sender proxies the stream through the phone, so the
+    // receiver does not need direct access to loopback URLs or addon auth headers.
+    // DRM and separate-audio sources still require a custom receiver/transcode path.
+    val canCastCurrentSource = (
+        castSourceUrl.startsWith("http://", ignoreCase = true) ||
+            castSourceUrl.startsWith("https://", ignoreCase = true)
+        ) &&
+        activeSourceAudioUrl.isNullOrBlank() &&
+        activeStream?.behaviorHints?.clearKeys.isNullOrEmpty()
+    PlatformCastSessionEffect(
+        url = castSourceUrl,
+        title = title,
+        positionMs = playbackSnapshot.positionMs,
+        headers = activeSourceHeaders,
+        responseHeaders = activeSourceResponseHeaders,
+        filenameHint = activeStream?.behaviorHints?.filename ?: activeSourceFilename,
+        canCast = canCastCurrentSource,
+        wasPlaying = shouldPlay,
+        onPauseLocal = {
+            shouldPlay = false
+            playerController?.pause()
+        },
+        onRestoreLocal = { positionMs, resumePlayback ->
+            if (activeSourceUrl == castSessionSourceUrl) {
+                playerController?.seekTo(positionMs)
+                shouldPlay = resumePlayback
+                if (resumePlayback) playerController?.play() else playerController?.pause()
+            }
+        },
+        onUnsupported = {
+            NuvioToastController.show("This source cannot be played with Google Cast.")
+        },
+    )
     LaunchedEffect(folded) {
         if (folded) {
             controlsVisible = true
