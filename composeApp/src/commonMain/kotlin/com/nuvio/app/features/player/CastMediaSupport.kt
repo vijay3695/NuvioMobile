@@ -24,7 +24,8 @@ internal fun castContentTypeForUrl(url: String, filenameHint: String? = null): S
         "webm" -> "video/webm"
         "ts", "m2ts" -> "video/mp2t"
         "mp3" -> "audio/mpeg"
-        "m4a", "aac" -> "audio/mp4"
+        "m4a" -> "audio/mp4"
+        "aac" -> "audio/aac"
         "ogg", "oga" -> "audio/ogg"
         "wav" -> "audio/wav"
         else -> null
