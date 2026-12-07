@@ -21,6 +21,24 @@ private const val unlockPlayerOrientationNotification = "NuvioPlayerUnlockOrient
 private var playerLandscapeLockCount = 0
 
 @Composable
+actual fun PlatformCastAction(modifier: androidx.compose.ui.Modifier) = Unit
+
+@Composable
+actual fun PlatformCastSessionEffect(
+    url: String,
+    title: String,
+    positionMs: Long,
+    headers: Map<String, String>,
+    responseHeaders: Map<String, String>,
+    filenameHint: String?,
+    canCast: Boolean,
+    wasPlaying: Boolean,
+    onPauseLocal: () -> Unit,
+    onRestoreLocal: (positionMs: Long, resumePlayback: Boolean) -> Unit,
+    onUnsupported: () -> Unit,
+) = Unit
+
+@Composable
 actual fun LockPlayerToLandscape() {
     DisposableEffect(Unit) {
         playerLandscapeLockCount += 1
