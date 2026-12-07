@@ -22,6 +22,11 @@ internal fun castContentTypeForUrl(url: String, filenameHint: String? = null): S
         "mpd" -> "application/dash+xml"
         "mp4", "m4v" -> "video/mp4"
         "webm" -> "video/webm"
+        "ts", "m2ts" -> "video/mp2t"
+        "mp3" -> "audio/mpeg"
+        "m4a", "aac" -> "audio/mp4"
+        "ogg", "oga" -> "audio/ogg"
+        "wav" -> "audio/wav"
         else -> null
     }
 }
