@@ -376,17 +376,19 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val partyActive = partyState.party != null
     val playerBadges = rememberPlayerBadges()
     val castSessionSourceUrl = activeSourceUrl
+    val castSourceUrl = (p2pStreamingState as? P2pStreamingState.Streaming)?.localUrl ?: activeSourceUrl
     // The Android Cast sender proxies the stream through the phone, so the
     // receiver does not need direct access to loopback URLs or addon auth headers.
     // DRM and separate-audio sources still require a custom receiver/transcode path.
-    val canCastCurrentSource = activeSourceUrl.isNotBlank() &&
+    val canCastCurrentSource = castSourceUrl.startsWith("http://", ignoreCase = true) || castSourceUrl.startsWith("https://", ignoreCase = true)
         activeSourceAudioUrl == null &&
         activeStream?.behaviorHints?.clearKeys == null
     PlatformCastSessionEffect(
-        url = activeSourceUrl,
+        url = castSourceUrl,
         title = title,
         positionMs = playbackSnapshot.positionMs,
         headers = activeSourceHeaders,
+        responseHeaders = activeSourceResponseHeaders,
         filenameHint = activeStream?.behaviorHints?.filename ?: activeSourceFilename,
         canCast = canCastCurrentSource,
         wasPlaying = shouldPlay,
