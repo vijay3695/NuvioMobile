@@ -481,9 +481,11 @@ internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
     }
 }
 
-internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
+internal fun PlayerScreenRuntime.persistPlaybackProgressTick(
+    minimumIntervalMs: Long = PlaybackProgressPersistIntervalMs,
+) {
     val now = WatchProgressClock.nowEpochMs()
-    if (now - lastProgressPersistEpochMs < PlaybackProgressPersistIntervalMs) return
+    if (now - lastProgressPersistEpochMs < minimumIntervalMs) return
     lastProgressPersistEpochMs = now
     WatchProgressRepository.upsertPlaybackProgress(
         session = playbackSession,

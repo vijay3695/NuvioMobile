@@ -8,6 +8,7 @@ import fi.iki.elonen.NanoHTTPD
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.URI
@@ -27,6 +28,8 @@ internal class CastStreamProxyServer(
     private val sourceHeaders: Map<String, String>,
     private val responseHeaders: Map<String, String>,
     private val fallbackContentType: String,
+    private val preferredAudioLanguage: String? = null,
+    private val preferredSubtitleLanguage: String? = null,
 ) : NanoHTTPD(availablePort()) {
 
     private val accessKey = UUID.randomUUID().toString().replace("-", "")
@@ -41,18 +44,26 @@ internal class CastStreamProxyServer(
     @Volatile private var closed = false
     var resolvedContentType: String? = normalizeCastMimeType(fallbackContentType)
         private set
+    @Volatile private var receiverBaseUrl: String? = null
 
-    fun startForReceiver(): String {
+    fun startForReceiver(receiverAddress: InetAddress? = null): String {
         start(SOCKET_READ_TIMEOUT, false)
         if (resolvedContentType == null) {
             resolvedContentType = probeContentType()
         }
-        val ip = receiverReachableAddress()
+        val ip = receiverReachableAddress(receiverAddress)
             ?: run {
                 stop()
                 throw IllegalStateException("The phone has no reachable Wi-Fi/LAN address")
             }
-        return "http://$ip:$listeningPort/$accessKey?u=${encode(sourceUrl)}"
+        receiverBaseUrl = "http://$ip:$listeningPort/$accessKey"
+        return receiverUrlFor(sourceUrl)
+    }
+
+    fun receiverUrlFor(url: String, forceWebVtt: Boolean = false): String {
+        val base = receiverBaseUrl ?: throw IllegalStateException("Cast relay has not been started")
+        val format = if (forceWebVtt) "&format=vtt" else ""
+        return "$base?u=${encode(url)}$format"
     }
 
     override fun serve(session: IHTTPSession): Response {
@@ -79,7 +90,7 @@ internal class CastStreamProxyServer(
         if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
             return response(Response.Status.BAD_REQUEST, "Unsupported media URL")
         }
-        return proxyRequest(session, target)
+        return proxyRequest(session, target, forceWebVtt = session.parms["format"] == "vtt")
     }
 
     /**
@@ -226,7 +237,7 @@ internal class CastStreamProxyServer(
             ?: (if (isRootMediaResource) fallbackContentType else "application/octet-stream")
     }
 
-    private fun proxyRequest(session: IHTTPSession, target: String): Response {
+    private fun proxyRequest(session: IHTTPSession, target: String, forceWebVtt: Boolean = false): Response {
         val isHead = session.method == Method.HEAD
         if (!isHead && session.method != Method.GET) {
             return response(Response.Status.METHOD_NOT_ALLOWED, "Only GET and HEAD are supported")
@@ -270,8 +281,10 @@ internal class CastStreamProxyServer(
                 contentLengthHeader = upstream.header("Content-Length"),
             )
             body?.close()
-            val mimeType = responseContentType(upstream, target)
-            val result = if (isHead && upstreamLength >= 0L) {
+            val mimeType = if (forceWebVtt) "text/vtt; charset=utf-8" else responseContentType(upstream, target)
+            val result = if (isHead && forceWebVtt) {
+                newFixedLengthResponse(status, mimeType, "")
+            } else if (isHead && upstreamLength >= 0L) {
                 newFixedLengthResponse(
                     status,
                     mimeType,
@@ -282,6 +295,24 @@ internal class CastStreamProxyServer(
                 newFixedLengthResponse(status, mimeType, "")
             }
             copyResponseHeaders(upstream, result)
+            upstream.close()
+            return result
+        }
+
+        if (forceWebVtt && upstream.isSuccessful) {
+            val subtitleText = try { body.string() } catch (_: Exception) {
+                upstream.close()
+                return response(Response.Status.INTERNAL_ERROR, "Could not read subtitle")
+            }
+            val normalized = subtitleText.removePrefix("\uFEFF")
+                .replace(Regex("""(\d{2}:\d{2}:\d{2}),(\d{3})"""), "$1.$2")
+            val webVtt = if (normalized.trimStart().startsWith("WEBVTT", true)) {
+                normalized
+            } else {
+                "WEBVTT\n\n$normalized"
+            }
+            val result = newFixedLengthResponse(status, "text/vtt; charset=utf-8", webVtt)
+            copyResponseHeaders(upstream, result, includeLength = false)
             upstream.close()
             return result
         }
@@ -328,7 +359,62 @@ internal class CastStreamProxyServer(
         return result
     }
 
+
+    /**
+     * Gives the selected audio/text language first priority in DASH manifests.
+     * This keeps the receiver on the same language without requiring a custom Cast receiver.
+     */
+    private fun prioritizeDashLanguage(
+        manifest: String,
+        requestedLanguage: String?,
+        contentType: String,
+    ): String {
+        val requested = requestedLanguage?.trim()?.takeIf { it.isNotBlank() } ?: return manifest
+        val adaptationSetTag = Regex("""<AdaptationSet\b[^>]*>""", RegexOption.IGNORE_CASE)
+        val tags = adaptationSetTag.findAll(manifest).map { it.value }.toList()
+        fun isRequestedType(tag: String): Boolean = when (contentType) {
+            "audio" -> tag.contains("""contentType="audio"""", true) ||
+                tag.contains("""mimeType="audio/""", true)
+            else -> tag.contains("""contentType="text"""", true) ||
+                tag.contains("""mimeType="text/""", true) ||
+                tag.contains("application/ttml", true) ||
+                tag.contains("stpp", true) ||
+                tag.contains("wvtt", true)
+        }
+        fun languageOf(tag: String): String? =
+            Regex("""(?:xml:)?lang="([^"]+)"""", RegexOption.IGNORE_CASE)
+                .find(tag)?.groupValues?.get(1)
+        fun matches(candidate: String?): Boolean =
+            !candidate.isNullOrBlank() && (
+                candidate.equals(requested, true) ||
+                    candidate.substringBefore('-').equals(requested.substringBefore('-'), true)
+                )
+        val targetTags = tags.filter(::isRequestedType)
+        val matchingTags = targetTags.filter { matches(languageOf(it)) }.toSet()
+        if (matchingTags.isEmpty()) return manifest
+        val priorityAttribute = Regex("""\bselectionPriority=(?:"[^"]*"|[^>\s]*)""", RegexOption.IGNORE_CASE)
+        return adaptationSetTag.replace(manifest) { match ->
+            if (!isRequestedType(match.value)) {
+                match.value
+            } else {
+                val priority = if (match.value in matchingTags) "100" else "0"
+                if (priorityAttribute.containsMatchIn(match.value)) {
+                    priorityAttribute.replace(match.value) { "selectionPriority=$priority" }
+                } else if (match.value.endsWith("/>")) {
+                    match.value.dropLast(2) + """ selectionPriority="$priority"/>"""
+                } else {
+                    match.value.dropLast(1) + """ selectionPriority="$priority">"""
+                }
+            }
+        }
+    }
+
     private fun rewriteDashManifest(manifest: String, manifestUrl: String): String {
+        val languageAdjustedManifest = prioritizeDashLanguage(
+            prioritizeDashLanguage(manifest, preferredAudioLanguage, "audio"),
+            preferredSubtitleLanguage,
+            "text",
+        )
         fun xmlUnescape(value: String): String = value
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
@@ -340,7 +426,7 @@ internal class CastStreamProxyServer(
             """<BaseURL(?:\s+[^>]*)?>(.*?)</BaseURL>""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
         )
-        val baseMatch = baseElement.find(manifest)
+        val baseMatch = baseElement.find(languageAdjustedManifest)
         val resolvedBase = if (baseMatch != null) {
             runCatching {
                 resolveSourceUri(manifestUrl, xmlUnescape(baseMatch.groupValues[1].trim()))
@@ -350,7 +436,7 @@ internal class CastStreamProxyServer(
         }
         val proxyBase = "/$accessKey/d/${encode(resolvedBase)}/"
         val rewrittenBase = if (baseMatch != null) {
-            baseElement.replace(manifest) { match ->
+            baseElement.replace(languageAdjustedManifest) { match ->
                 val rawBase = xmlUnescape(match.groupValues[1].trim())
                 val absoluteBase = runCatching {
                     val parsed = URI(rawBase)
@@ -364,9 +450,9 @@ internal class CastStreamProxyServer(
             val rootTag = Regex(
                 """<((?:[A-Za-z_][\w.-]*:)?MPD\b[^>]*)>""",
                 RegexOption.IGNORE_CASE,
-            ).find(manifest)
-            if (rootTag == null) manifest else {
-                manifest.replaceRange(
+            ).find(languageAdjustedManifest)
+            if (rootTag == null) languageAdjustedManifest else {
+                languageAdjustedManifest.replaceRange(
                     rootTag.range,
                     "<${rootTag.groupValues[1]}><BaseURL>$proxyBase</BaseURL>",
                 )
@@ -403,8 +489,60 @@ internal class CastStreamProxyServer(
             return "/$accessKey?u=${encode(absolute)}"
         }
 
+        fun isAudioRendition(line: String): Boolean =
+            line.startsWith("#EXT-X-MEDIA:", true) && line.contains("TYPE=AUDIO", true)
+
+        fun isSubtitleRendition(line: String): Boolean =
+            line.startsWith("#EXT-X-MEDIA:", true) && line.contains("TYPE=SUBTITLES", true)
+
+        fun languageOf(line: String): String? =
+            Regex("""LANGUAGE="?([^",]+)"?""", RegexOption.IGNORE_CASE)
+                .find(line)?.groupValues?.get(1)?.trim()
+
+        fun matchesLanguage(candidate: String?, requested: String?): Boolean {
+            if (candidate.isNullOrBlank() || requested.isNullOrBlank()) return false
+            return candidate.equals(requested, true) ||
+                candidate.substringBefore('-').equals(requested.substringBefore('-'), true)
+        }
+
+        val lines = playlist.lineSequence().toList()
+        val requestedAudioLanguage = preferredAudioLanguage?.trim()?.takeIf { it.isNotBlank() }
+        val matchingAudioLines = if (requestedAudioLanguage == null) emptySet() else {
+            lines.filter(::isAudioRendition).filter { line ->
+                matchesLanguage(languageOf(line), requestedAudioLanguage)
+            }.toSet()
+        }
+        val canSelectRequestedAudio = matchingAudioLines.isNotEmpty()
+        val requestedSubtitleLanguage = preferredSubtitleLanguage?.trim()?.takeIf { it.isNotBlank() }
+        val matchingSubtitleLines = if (requestedSubtitleLanguage == null) emptySet() else {
+            lines.filter(::isSubtitleRendition).filter { line ->
+                matchesLanguage(languageOf(line), requestedSubtitleLanguage)
+            }.toSet()
+        }
+        val canSelectRequestedSubtitle = matchingSubtitleLines.isNotEmpty()
         val uriAttribute = Regex("""URI="([^"]+)"""")
-        return playlist.lineSequence().joinToString("\n") { line ->
+
+        fun setAttribute(line: String, name: String, value: String): String {
+            val attribute = Regex("""\b$name=(?:"[^"]*"|[^,]*)""", RegexOption.IGNORE_CASE)
+            return if (attribute.containsMatchIn(line)) {
+                attribute.replace(line) { "$name=$value" }
+            } else {
+                "$line,$name=$value"
+            }
+        }
+
+        return lines.joinToString("\n") { original ->
+            var line = original
+            if (canSelectRequestedAudio && isAudioRendition(line)) {
+                val selected = line in matchingAudioLines
+                line = setAttribute(line, "DEFAULT", if (selected) "YES" else "NO")
+                line = setAttribute(line, "AUTOSELECT", if (selected) "YES" else "NO")
+            }
+            if (canSelectRequestedSubtitle && isSubtitleRendition(line)) {
+                val selected = line in matchingSubtitleLines
+                line = setAttribute(line, "DEFAULT", if (selected) "YES" else "NO")
+                line = setAttribute(line, "AUTOSELECT", if (selected) "YES" else "NO")
+            }
             if (line.startsWith("#")) {
                 uriAttribute.replace(line) { match -> """URI="${relay(match.groupValues[1])}"""" }
             } else if (line.isBlank()) {
@@ -435,7 +573,7 @@ internal class CastStreamProxyServer(
         }
         response.addHeader("Access-Control-Allow-Origin", "*")
         response.addHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-        response.addHeader("Access-Control-Allow-Headers", "Range, Accept, Origin, Content-Type")
+        response.addHeader("Access-Control-Allow-Headers", "Range, Accept, Accept-Encoding, Origin, Content-Type")
         response.addHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
         response.addHeader("Connection", "close")
     }
@@ -444,10 +582,32 @@ internal class CastStreamProxyServer(
         newFixedLengthResponse(status, "text/plain; charset=utf-8", text).apply {
             addHeader("Access-Control-Allow-Origin", "*")
             addHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-            addHeader("Access-Control-Allow-Headers", "Range, Accept, Origin, Content-Type")
+            addHeader("Access-Control-Allow-Headers", "Range, Accept, Accept-Encoding, Origin, Content-Type")
         }
 
-    private fun receiverReachableAddress(): String? {
+    private fun receiverReachableAddress(receiverAddress: InetAddress?): String? {
+        // A phone can expose more than one LAN interface (Wi-Fi, hotspot, Wi-Fi Direct).
+        // Prefer the sender address on the same subnet as the selected Cast receiver;
+        // choosing an unrelated interface produces a valid-looking URL the TV cannot reach.
+        val receiverIpv4 = receiverAddress as? Inet4Address
+        if (receiverIpv4 != null) {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                if (!runCatching { networkInterface.isUp && !networkInterface.isLoopback }.getOrDefault(false)) continue
+                if (networkInterface.name.startsWith("rmnet", true) ||
+                    networkInterface.name.startsWith("tun", true) ||
+                    networkInterface.name.startsWith("lo", true)
+                ) continue
+                val matchingAddress = networkInterface.interfaceAddresses.firstNotNullOfOrNull { item ->
+                    val local = item.address as? Inet4Address ?: return@firstNotNullOfOrNull null
+                    if (!local.isSiteLocalAddress || local.isLoopbackAddress || local.isLinkLocalAddress) return@firstNotNullOfOrNull null
+                    if (isSameIpv4Subnet(local, receiverIpv4, item.networkPrefixLength.toInt())) local else null
+                }
+                if (matchingAddress != null) return matchingAddress.hostAddress
+            }
+        }
+
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val activeInterface = connectivity?.activeNetwork?.let { connectivity.getLinkProperties(it)?.interfaceName }
         if (activeInterface != null &&
@@ -485,6 +645,20 @@ internal class CastStreamProxyServer(
             }
         }
         return candidates.minByOrNull { it.first }?.second
+    }
+
+    private fun isSameIpv4Subnet(local: Inet4Address, remote: Inet4Address, prefixLength: Int): Boolean {
+        val prefix = prefixLength.coerceIn(0, 32)
+        val localBytes = local.address
+        val remoteBytes = remote.address
+        for (index in 0 until 4) {
+            val bits = (prefix - index * 8).coerceIn(0, 8)
+            val mask = if (bits == 0) 0 else (0xFF shl (8 - bits)) and 0xFF
+            if ((localBytes[index].toInt() and 0xFF and mask) !=
+                (remoteBytes[index].toInt() and 0xFF and mask)
+            ) return false
+        }
+        return true
     }
 
     override fun stop() {

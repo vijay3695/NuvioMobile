@@ -37,3 +37,20 @@ internal fun castResponseEntityLength(bodyLength: Long?, contentLengthHeader: St
     bodyLength?.takeIf { it >= 0L }
         ?: contentLengthHeader?.toLongOrNull()?.takeIf { it >= 0L }
         ?: -1L
+
+
+/** MIME type for an out-of-band subtitle that the Default Media Receiver can render. */
+internal fun castSubtitleContentTypeForUrl(url: String): String? {
+    val extension = url.substringBefore('#').substringBefore('?')
+        .substringAfterLast('/').substringAfterLast('.', "").lowercase()
+    return when (extension) {
+        "vtt", "srt" -> "text/vtt"
+        "ttml", "xml" -> "application/ttml+xml"
+        else -> null
+    }
+}
+
+/** SRT needs conversion to WebVTT before it can be loaded as a Cast text track. */
+internal fun castSubtitleNeedsWebVttConversion(url: String): Boolean =
+    url.substringBefore('#').substringBefore('?')
+        .substringAfterLast('/').substringAfterLast('.', "").equals("srt", ignoreCase = true)

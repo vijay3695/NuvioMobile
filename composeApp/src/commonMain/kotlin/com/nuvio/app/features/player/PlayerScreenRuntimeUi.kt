@@ -237,14 +237,47 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     activeSourceAudioUrl.isNullOrBlank() &&
                     activeStream?.behaviorHints?.clearKeys.isNullOrEmpty(),
                 wasPlaying = shouldPlay,
+                selectedAudioLanguage = (
+                    audioTracks.firstOrNull { it.index == selectedAudioIndex }
+                        ?: serverAudioTracks.firstOrNull { it.isSelected }
+                    )?.language,
+                selectedSubtitleUrl = selectedAddonSubtitle?.url,
+                selectedSubtitleLanguage = selectedAddonSubtitle?.language
+                    ?: subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }?.language,
+                selectedSubtitleLabel = selectedAddonSubtitle?.display,
                 onPauseLocal = {
                     shouldPlay = false
                     playerController?.pause()
                 },
                 onRestoreLocal = { positionMs, resumePlayback ->
+                    val finalSnapshot = playbackSnapshot.copy(
+                        positionMs = positionMs.coerceAtLeast(0L),
+                        isPlaying = resumePlayback,
+                        isLoading = false,
+                    )
+                    playbackSnapshot = finalSnapshot
+                    playbackSnapshotKey = activePlaybackKey
+                    com.nuvio.app.features.watchprogress.WatchProgressRepository.flushPlaybackProgress(
+                        session = playbackSession,
+                        snapshot = finalSnapshot,
+                    )
                     playerController?.seekTo(positionMs)
                     shouldPlay = resumePlayback
                     if (resumePlayback) playerController?.play() else playerController?.pause()
+                },
+                onRemotePlaybackSnapshot = { remoteSnapshot ->
+                    // Feed the TV's authoritative position into Nuvio's normal progress pipeline.
+                    // That pipeline persists periodically and flushes on pause/stop/exit.
+                    playbackSnapshot = remoteSnapshot.copy(
+                        durationMs = remoteSnapshot.durationMs.takeIf { it > 0L }
+                            ?: playbackSnapshot.durationMs,
+                    )
+                    playbackSnapshotKey = activePlaybackKey
+                    if (remoteSnapshot.isPlaying) {
+                        // Cast position comes from the receiver, not the paused phone player.
+                        // Persist it every 10 seconds so a process death cannot lose a long session.
+                        persistPlaybackProgressTick(minimumIntervalMs = 10_000L)
+                    }
                 },
                 onUnsupported = {
                     NuvioToastController.show("This source cannot be played with Google Cast.")

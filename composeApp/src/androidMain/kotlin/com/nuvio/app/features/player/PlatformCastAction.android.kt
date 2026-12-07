@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaError
 import com.google.android.gms.cast.MediaStatus
@@ -21,6 +22,8 @@ import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -52,13 +55,18 @@ actual fun PlatformCastSessionEffect(
     filenameHint: String?,
     canCast: Boolean,
     wasPlaying: Boolean,
+    selectedAudioLanguage: String?,
+    selectedSubtitleUrl: String?,
+    selectedSubtitleLanguage: String?,
+    selectedSubtitleLabel: String?,
     onPauseLocal: () -> Unit,
     onRestoreLocal: (positionMs: Long, resumePlayback: Boolean) -> Unit,
+    onRemotePlaybackSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onUnsupported: () -> Unit,
 ) {
     val context = LocalContext.current
     val current = rememberUpdatedState(
-        CastRequest(url, title, positionMs, headers, responseHeaders, filenameHint, canCast, wasPlaying, onPauseLocal, onRestoreLocal, onUnsupported),
+        CastRequest(url, title, positionMs, headers, responseHeaders, filenameHint, canCast, wasPlaying, selectedAudioLanguage, selectedSubtitleUrl, selectedSubtitleLanguage, selectedSubtitleLabel, onPauseLocal, onRestoreLocal, onRemotePlaybackSnapshot, onUnsupported),
     )
     val castContext = remember(context.applicationContext) {
         runCatching { CastContext.getSharedInstance(context.applicationContext) }.getOrNull()
@@ -77,8 +85,42 @@ actual fun PlatformCastSessionEffect(
         var localStartPositionMs = 0L
         var remoteLoadSucceeded = false
         var restoreLocal: ((Long, Boolean) -> Unit)? = null
+        var remoteProgressJob: Job? = null
+
+        fun publishRemoteSnapshot(client: RemoteMediaClient?) {
+            val remote = client ?: return
+            val state = remote.playerState
+            val duration = remote.streamDuration.takeIf { it > 0L } ?: 0L
+            val isEnded = state == MediaStatus.PLAYER_STATE_IDLE &&
+                remote.idleReason == MediaStatus.IDLE_REASON_FINISHED
+            val position = remote.approximateStreamPosition.takeIf { it >= 0L }
+                ?: duration.takeIf { isEnded && it > 0L }
+                ?: return
+            current.value.onRemotePlaybackSnapshot(
+                PlayerPlaybackSnapshot(
+                    isLoading = state == MediaStatus.PLAYER_STATE_BUFFERING,
+                    isPlaying = state == MediaStatus.PLAYER_STATE_PLAYING,
+                    isEnded = isEnded,
+                    durationMs = duration,
+                    positionMs = position,
+                ),
+            )
+        }
+
+        fun startRemoteProgressPolling(session: CastSession, client: RemoteMediaClient) {
+            remoteProgressJob?.cancel()
+            remoteProgressJob = castScope.launch {
+                while (session.isConnected && castContext.sessionManager.currentCastSession === session) {
+                    publishRemoteSnapshot(client)
+                    delay(2_000L)
+                }
+            }
+        }
 
         fun restoreLocalPlayback() {
+            publishRemoteSnapshot(remoteClient)
+            remoteProgressJob?.cancel()
+            remoteProgressJob = null
             handledSession = null
             streamProxy?.stop()
             streamProxy = null
@@ -101,6 +143,9 @@ actual fun PlatformCastSessionEffect(
             override fun onSessionStarted(session: CastSession, sessionId: String) {
                 if (handledSession === session) return
                 handledSession = session
+                remoteLoadSucceeded = false
+                remoteProgressJob?.cancel()
+                remoteProgressJob = null
                 val request = current.value
                 val guessedContentType = castContentTypeForUrl(request.url, request.filenameHint)
                 if (!request.canCast) {
@@ -123,6 +168,9 @@ actual fun PlatformCastSessionEffect(
                         sourceHeaders = request.headers,
                         responseHeaders = request.responseHeaders,
                         fallbackContentType = guessedContentType ?: "application/octet-stream",
+                        preferredAudioLanguage = request.selectedAudioLanguage,
+                        preferredSubtitleLanguage = request.selectedSubtitleLanguage
+                            .takeIf { request.selectedSubtitleUrl.isNullOrBlank() },
                     ).also { streamProxy = it }
                 } catch (_: Exception) {
                     request.onUnsupported()
@@ -130,9 +178,10 @@ actual fun PlatformCastSessionEffect(
                     return
                 }
 
+                val receiverAddress = runCatching { session.castDevice?.inetAddress }.getOrNull()
                 castScope.launch {
                     val receiverUrl = try {
-                        withContext(Dispatchers.IO) { proxy.startForReceiver() }
+                        withContext(Dispatchers.IO) { proxy.startForReceiver(receiverAddress) }
                     } catch (_: Exception) {
                         proxy.stop()
                         if (streamProxy === proxy) streamProxy = null
@@ -169,10 +218,32 @@ actual fun PlatformCastSessionEffect(
                     val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
                         putString(MediaMetadata.KEY_TITLE, request.title)
                     }
+                    val subtitleTrack = request.selectedSubtitleUrl
+                        ?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                        ?.let { subtitleUrl ->
+                            val subtitleMimeType = castSubtitleContentTypeForUrl(subtitleUrl)
+                            if (subtitleMimeType == null) null else {
+                                val subtitleReceiverUrl = proxy.receiverUrlFor(
+                                    subtitleUrl,
+                                    forceWebVtt = castSubtitleNeedsWebVttConversion(subtitleUrl),
+                                )
+                                MediaTrack.Builder(CAST_SUBTITLE_TRACK_ID, MediaTrack.TYPE_TEXT)
+                                    .setName(request.selectedSubtitleLabel?.takeIf { it.isNotBlank() }
+                                        ?: request.selectedSubtitleLanguage?.takeIf { it.isNotBlank() }
+                                        ?: "Subtitles")
+                                    .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                                    .setContentId(subtitleReceiverUrl)
+                                    .setContentType(subtitleMimeType)
+                                    .setLanguage(request.selectedSubtitleLanguage?.takeIf { it.isNotBlank() } ?: "und")
+                                    .build()
+                            }
+                        }
+                    val mediaTracks = subtitleTrack?.let(::listOf).orEmpty()
                     val media = MediaInfo.Builder(receiverUrl)
                         .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
                         .setContentType(contentType)
                         .setMetadata(metadata)
+                        .setMediaTracks(mediaTracks)
                         .build()
 
                     var remoteFailureHandled = false
@@ -189,6 +260,7 @@ actual fun PlatformCastSessionEffect(
                         }
 
                         override fun onStatusUpdated() {
+                            if (remoteLoadSucceeded) publishRemoteSnapshot(client)
                             if (remoteLoadSucceeded &&
                                 client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                                 client.idleReason == MediaStatus.IDLE_REASON_ERROR
@@ -210,10 +282,22 @@ actual fun PlatformCastSessionEffect(
                         remoteLoadSucceeded = result.status.isSuccess
                         if (!result.status.isSuccess) {
                             handleRemoteFailure(result.status.toString())
-                        } else if (
+                        } else {
+                            publishRemoteSnapshot(client)
+                            startRemoteProgressPolling(session, client)
+                            if (subtitleTrack != null) {
+                                client.setActiveMediaTracks(longArrayOf(CAST_SUBTITLE_TRACK_ID))
+                                    .setResultCallback { trackResult ->
+                                        if (!trackResult.status.isSuccess) {
+                                            Log.w(TAG, "Cast subtitle track could not be activated: ${trackResult.status}")
+                                        }
+                                    }
+                            }
+                        }
+                        if (result.status.isSuccess && (
                             client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                             client.idleReason == MediaStatus.IDLE_REASON_ERROR
-                        ) {
+                        )) {
                             handleRemoteFailure("receiver reported an immediate media error")
                         }
                     }
@@ -234,6 +318,10 @@ actual fun PlatformCastSessionEffect(
                 remoteLoadSucceeded = remoteClient?.mediaInfo != null
                 restoreLocal = request.onRestoreLocal
                 localPlaybackWasPaused = true
+                remoteClient?.let {
+                    publishRemoteSnapshot(it)
+                    startRemoteProgressPolling(session, it)
+                }
                 request.onPauseLocal()
             }
             override fun onSessionResumeFailed(session: CastSession, error: Int) = restoreLocalPlayback()
@@ -256,6 +344,7 @@ actual fun PlatformCastSessionEffect(
 }
 
 private const val TAG = "NuvioCast"
+private const val CAST_SUBTITLE_TRACK_ID = 900_001L
 
 private data class CastRequest(
     val url: String,
@@ -266,8 +355,13 @@ private data class CastRequest(
     val filenameHint: String?,
     val canCast: Boolean,
     val wasPlaying: Boolean,
+    val selectedAudioLanguage: String?,
+    val selectedSubtitleUrl: String?,
+    val selectedSubtitleLanguage: String?,
+    val selectedSubtitleLabel: String?,
     val onPauseLocal: () -> Unit,
     val onRestoreLocal: (Long, Boolean) -> Unit,
+    val onRemotePlaybackSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     val onUnsupported: () -> Unit,
 )
 

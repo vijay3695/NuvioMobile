@@ -30,8 +30,13 @@ expect fun PlatformCastSessionEffect(
     filenameHint: String?,
     canCast: Boolean,
     wasPlaying: Boolean,
+    selectedAudioLanguage: String?,
+    selectedSubtitleUrl: String?,
+    selectedSubtitleLanguage: String?,
+    selectedSubtitleLabel: String?,
     onPauseLocal: () -> Unit,
     onRestoreLocal: (positionMs: Long, resumePlayback: Boolean) -> Unit,
+    onRemotePlaybackSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onUnsupported: () -> Unit,
 )
 
