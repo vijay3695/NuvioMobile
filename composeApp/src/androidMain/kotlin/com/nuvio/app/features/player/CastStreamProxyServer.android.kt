@@ -506,20 +506,36 @@ internal class CastStreamProxyServer(
         }
 
         val lines = playlist.lineSequence().toList()
-        val requestedAudioLanguage = preferredAudioLanguage?.trim()?.takeIf { it.isNotBlank() }
-        val matchingAudioLines = if (requestedAudioLanguage == null) emptySet() else {
-            lines.filter(::isAudioRendition).filter { line ->
-                matchesLanguage(languageOf(line), requestedAudioLanguage)
-            }.toSet()
+        fun groupId(line: String): String =
+            Regex("""GROUP-ID="([^"]+)"""", RegexOption.IGNORE_CASE)
+                .find(line)?.groupValues?.get(1).orEmpty()
+
+        // HLS permits at most one DEFAULT=YES rendition per group. Several entries
+        // can share a language (for example stereo and 5.1), so choose one per group
+        // instead of marking every same-language entry as the default.
+        fun selectedRenditions(
+            isRendition: (String) -> Boolean,
+            requestedLanguage: String?,
+        ): Map<String, String> {
+            if (requestedLanguage.isNullOrBlank()) return emptyMap()
+            return lines.filter(isRendition)
+                .groupBy(::groupId)
+                .mapNotNull { (group, renditions) ->
+                    renditions.firstOrNull { line ->
+                        matchesLanguage(languageOf(line), requestedLanguage)
+                    }?.let { group to it }
+                }
+                .toMap()
         }
-        val canSelectRequestedAudio = matchingAudioLines.isNotEmpty()
-        val requestedSubtitleLanguage = preferredSubtitleLanguage?.trim()?.takeIf { it.isNotBlank() }
-        val matchingSubtitleLines = if (requestedSubtitleLanguage == null) emptySet() else {
-            lines.filter(::isSubtitleRendition).filter { line ->
-                matchesLanguage(languageOf(line), requestedSubtitleLanguage)
-            }.toSet()
-        }
-        val canSelectRequestedSubtitle = matchingSubtitleLines.isNotEmpty()
+
+        val selectedAudioByGroup = selectedRenditions(
+            ::isAudioRendition,
+            preferredAudioLanguage?.trim()?.takeIf { it.isNotBlank() },
+        )
+        val selectedSubtitleByGroup = selectedRenditions(
+            ::isSubtitleRendition,
+            preferredSubtitleLanguage?.trim()?.takeIf { it.isNotBlank() },
+        )
         val uriAttribute = Regex("""URI="([^"]+)"""")
 
         fun setAttribute(line: String, name: String, value: String): String {
@@ -533,15 +549,19 @@ internal class CastStreamProxyServer(
 
         return lines.joinToString("\n") { original ->
             var line = original
-            if (canSelectRequestedAudio && isAudioRendition(line)) {
-                val selected = line in matchingAudioLines
-                line = setAttribute(line, "DEFAULT", if (selected) "YES" else "NO")
-                line = setAttribute(line, "AUTOSELECT", if (selected) "YES" else "NO")
+            if (isAudioRendition(line)) {
+                selectedAudioByGroup[groupId(line)]?.let { selectedLine ->
+                    val selected = line == selectedLine
+                    line = setAttribute(line, "DEFAULT", if (selected) "YES" else "NO")
+                    line = setAttribute(line, "AUTOSELECT", if (selected) "YES" else "NO")
+                }
             }
-            if (canSelectRequestedSubtitle && isSubtitleRendition(line)) {
-                val selected = line in matchingSubtitleLines
-                line = setAttribute(line, "DEFAULT", if (selected) "YES" else "NO")
-                line = setAttribute(line, "AUTOSELECT", if (selected) "YES" else "NO")
+            if (isSubtitleRendition(line)) {
+                selectedSubtitleByGroup[groupId(line)]?.let { selectedLine ->
+                    val selected = line == selectedLine
+                    line = setAttribute(line, "DEFAULT", if (selected) "YES" else "NO")
+                    line = setAttribute(line, "AUTOSELECT", if (selected) "YES" else "NO")
+                }
             }
             if (line.startsWith("#")) {
                 uriAttribute.replace(line) { match -> """URI="${relay(match.groupValues[1])}"""" }
