@@ -262,7 +262,13 @@ internal class CastStreamProxyServer(
         val body = upstream.body
         val status = Response.Status.lookup(upstream.code) ?: Response.Status.INTERNAL_ERROR
         if (body == null || isHead) {
-            val upstreamLength = body?.contentLength() ?: -1L
+            // OkHttp deliberately exposes no response body for HEAD requests. The
+            // entity length is still present in the upstream headers; using
+            // body.contentLength() here incorrectly reports zero to Cast receivers.
+            val upstreamLength = body?.contentLength()
+                ?.takeIf { it >= 0L }
+                ?: upstream.header("Content-Length")?.toLongOrNull()
+                ?: -1L
             body?.close()
             val mimeType = responseContentType(upstream, target)
             val result = if (isHead && upstreamLength >= 0L) {
@@ -302,7 +308,17 @@ internal class CastStreamProxyServer(
             return result
         }
 
-        val stream = body.byteStream()
+        // Keep the upstream response alive while NanoHTTPD streams the body, then
+        // release the OkHttp connection as soon as the receiver closes its request.
+        val stream = object : java.io.FilterInputStream(body.byteStream()) {
+            override fun close() {
+                try {
+                    super.close()
+                } finally {
+                    upstream.close()
+                }
+            }
+        }
         val result = if (body.contentLength() >= 0L) {
             newFixedLengthResponse(status, contentType, stream, body.contentLength())
         } else {
