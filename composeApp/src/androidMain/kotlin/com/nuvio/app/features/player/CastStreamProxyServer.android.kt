@@ -275,7 +275,11 @@ internal class CastStreamProxyServer(
     private fun receiverReachableAddress(): String? {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val activeInterface = connectivity?.activeNetwork?.let { connectivity.getLinkProperties(it)?.interfaceName }
-        if (activeInterface != null) {
+        if (activeInterface != null &&
+            !activeInterface.startsWith("tun", true) &&
+            !activeInterface.startsWith("rmnet", true) &&
+            !activeInterface.startsWith("lo", true)
+        ) {
             val address = runCatching {
                 NetworkInterface.getByName(activeInterface)?.interfaceAddresses
                     ?.mapNotNull { it.address as? Inet4Address }
