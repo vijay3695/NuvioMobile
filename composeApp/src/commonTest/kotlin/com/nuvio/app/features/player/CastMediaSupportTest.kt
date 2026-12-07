@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CastMediaSupportTest {
     @Test
@@ -35,4 +36,13 @@ class CastMediaSupportTest {
         assertNull(castContentTypeForUrl("https://cdn.example/stream"))
         assertNull(castContentTypeForUrl(" https://cdn.example/movie.mp4"))
     }
+    @Test
+    fun preservesEntityLengthForHeadResponsesWithoutBodies() {
+        assertEquals(1_048_576L, castResponseEntityLength(null, "1048576"))
+        assertEquals(1_048_576L, castResponseEntityLength(1_048_576L, "0"))
+        assertEquals(-1L, castResponseEntityLength(null, null))
+        assertEquals(-1L, castResponseEntityLength(null, "-1"))
+        assertEquals(-1L, castResponseEntityLength(null, "invalid"))
+    }
+
 }
