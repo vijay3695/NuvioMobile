@@ -380,7 +380,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     // The Android Cast sender proxies the stream through the phone, so the
     // receiver does not need direct access to loopback URLs or addon auth headers.
     // DRM and separate-audio sources still require a custom receiver/transcode path.
-    val canCastCurrentSource = castSourceUrl.startsWith("http://", ignoreCase = true) || castSourceUrl.startsWith("https://", ignoreCase = true)
+    val canCastCurrentSource = (
+        castSourceUrl.startsWith("http://", ignoreCase = true) ||
+            castSourceUrl.startsWith("https://", ignoreCase = true)
+        ) &&
         activeSourceAudioUrl == null &&
         activeStream?.behaviorHints?.clearKeys == null
     PlatformCastSessionEffect(
