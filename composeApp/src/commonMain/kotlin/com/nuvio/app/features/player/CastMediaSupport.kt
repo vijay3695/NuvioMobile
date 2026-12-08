@@ -18,7 +18,7 @@ internal fun castContentTypeForUrl(url: String, filenameHint: String? = null): S
 
     val extension = extensionOf(url).ifBlank { extensionOf(filenameHint.orEmpty()) }
     return when (extension) {
-        "m3u8" -> "application/x-mpegURL"
+        "m3u8" -> "application/x-mpegurl"
         "mpd" -> "application/dash+xml"
         "mp4", "m4v" -> "video/mp4"
         "webm" -> "video/webm"
