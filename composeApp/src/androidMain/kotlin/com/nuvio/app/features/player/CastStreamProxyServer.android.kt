@@ -144,6 +144,7 @@ internal class CastStreamProxyServer(
             if (method == "GET") builder.header("Range", "bytes=0-31")
             return try {
                 client.newCall(builder.method(method, null).build()).execute().use { response ->
+                    Log.i(TAG, "Cast MIME probe: method=$method status=${response.code} contentType=${response.header("Content-Type") ?: "missing"}")
                     normalizeCastMimeType(response.header("Content-Type"))
                         ?: response.header("Content-Disposition")
                             ?.let(::mimeTypeFromContentDisposition)
@@ -271,6 +272,7 @@ internal class CastStreamProxyServer(
         }
 
         val body = upstream.body
+        Log.i(TAG, "Cast relay request: method=${session.method} status=${upstream.code} contentType=${upstream.header("Content-Type") ?: "missing"} range=${session.headers["range"] != null}")
         val status = Response.Status.lookup(upstream.code) ?: Response.Status.INTERNAL_ERROR
         if (body == null || isHead) {
             // OkHttp deliberately exposes no response body for HEAD requests. The
