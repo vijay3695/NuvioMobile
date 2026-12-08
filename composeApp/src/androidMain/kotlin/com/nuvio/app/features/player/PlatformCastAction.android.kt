@@ -161,6 +161,7 @@ actual fun PlatformCastSessionEffect(
                 val request = current.value
                 val guessedContentType = castContentTypeForUrl(request.url, request.filenameHint)
                 if (!request.canCast) {
+                    Log.e(TAG, "Cast preflight rejected request: canCast=false; source identifiers redacted")
                     request.onUnsupported()
                     castContext.sessionManager.endCurrentSession(true)
                     return
@@ -168,6 +169,7 @@ actual fun PlatformCastSessionEffect(
 
                 val client = session.remoteMediaClient
                 if (client == null) {
+                    Log.e(TAG, "Cast setup failed: connected session has no RemoteMediaClient")
                     request.onUnsupported()
                     castContext.sessionManager.endCurrentSession(true)
                     return
@@ -184,7 +186,8 @@ actual fun PlatformCastSessionEffect(
                         preferredSubtitleLanguage = request.selectedSubtitleLanguage
                             .takeIf { request.selectedSubtitleUrl.isNullOrBlank() },
                     ).also { streamProxy = it }
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    Log.e(TAG, "Cast proxy construction failed: ${error.javaClass.simpleName}: ${error.message}")
                     request.onUnsupported()
                     castContext.sessionManager.endCurrentSession(true)
                     return
@@ -194,7 +197,8 @@ actual fun PlatformCastSessionEffect(
                 castScope.launch {
                     val receiverUrl = try {
                         withContext(Dispatchers.IO) { proxy.startForReceiver(receiverAddress) }
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Cast proxy startup failed: ${error.javaClass.simpleName}: ${error.message}; receiver=${receiverAddress?.hostAddress ?: "unknown"}")
                         proxy.stop()
                         if (streamProxy === proxy) streamProxy = null
                         if (castContext.sessionManager.currentCastSession === session) {
@@ -211,7 +215,9 @@ actual fun PlatformCastSessionEffect(
                     }
 
                     val contentType = proxy.resolvedContentType
+                    Log.i(TAG, "Cast proxy ready; receiver=${receiverAddress?.hostAddress ?: "unknown"}; mime=${contentType ?: "unresolved"}")
                     if (contentType == null) {
+                        Log.e(TAG, "Cast rejected before LOAD: proxy could not resolve a receiver-compatible MIME type")
                         proxy.stop()
                         if (streamProxy === proxy) streamProxy = null
                         request.onUnsupported()
@@ -263,13 +269,13 @@ actual fun PlatformCastSessionEffect(
                     fun handleRemoteFailure(details: String) {
                         if (remoteFailureHandled) return
                         remoteFailureHandled = true
-                        Log.e(TAG, "Cast receiver rejected media: $details")
+                        Log.e(TAG, "Cast LOAD failed: $details; mime=$contentType; receiver=${receiverAddress?.hostAddress ?: "unknown"}")
                         request.onUnsupported()
                         castContext.sessionManager.endCurrentSession(true)
                     }
                     val statusCallback = object : RemoteMediaClient.Callback() {
                         override fun onMediaError(mediaError: MediaError) {
-                            handleRemoteFailure(mediaError.toString())
+                            handleRemoteFailure("MediaError=$mediaError; playerState=${client.playerState}; idleReason=${client.idleReason}; mediaType=${client.mediaInfo?.contentType}")
                         }
 
                         override fun onStatusUpdated() {
@@ -294,7 +300,7 @@ actual fun PlatformCastSessionEffect(
                     ).setResultCallback { result ->
                         remoteLoadSucceeded = result.status.isSuccess
                         if (!result.status.isSuccess) {
-                            handleRemoteFailure(result.status.toString())
+                            handleRemoteFailure("MediaLoadResult=${result.status}; statusCode=${result.status.statusCode}; statusMessage=${result.status.statusMessage}")
                         } else {
                             publishRemoteSnapshot(client)
                             startRemoteProgressPolling(session, client)
