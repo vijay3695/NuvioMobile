@@ -193,7 +193,7 @@ internal class CastStreamProxyServer(
         }
 
         return when {
-            ascii(0, "#EXTM3U") -> "application/x-mpegURL"
+            ascii(0, "#EXTM3U") -> "application/x-mpegurl"
             // DASH manifests are XML and contain an MPD root element.
             containsAscii("<MPD") || containsAscii("<mpd") -> "application/dash+xml"
             ascii(4, "ftyp") -> "video/mp4"
@@ -211,7 +211,7 @@ internal class CastStreamProxyServer(
     }
 
     private fun normalizeCastMimeType(value: String?): String? = when (value?.substringBefore(';')?.trim()?.lowercase()) {
-        "application/x-mpegurl", "application/vnd.apple.mpegurl" -> "application/x-mpegURL"
+        "application/x-mpegurl", "application/vnd.apple.mpegurl" -> "application/x-mpegurl"
         "application/dash+xml" -> "application/dash+xml"
         "video/mp4" -> "video/mp4"
         "video/webm" -> "video/webm"
@@ -334,7 +334,7 @@ internal class CastStreamProxyServer(
             } else {
                 rewritePlaylist(text, target)
             }
-            val manifestType = if (isDashManifest) "application/dash+xml" else "application/x-mpegURL"
+            val manifestType = if (isDashManifest) "application/dash+xml" else "application/x-mpegurl"
             val result = newFixedLengthResponse(status, manifestType, rewritten)
             copyResponseHeaders(upstream, result, includeLength = false)
             upstream.close()
