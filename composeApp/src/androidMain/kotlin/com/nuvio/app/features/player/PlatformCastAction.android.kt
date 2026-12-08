@@ -275,10 +275,11 @@ actual fun PlatformCastSessionEffect(
                             ?.takeIf { it.isNotEmpty() }
                         val audioTrack = requestedAudioLanguage?.let { requested ->
                             availableTracks.firstOrNull { track ->
+                                val trackLanguage = track.language
                                 track.type == MediaTrack.TYPE_AUDIO &&
-                                    !track.language.isNullOrBlank() &&
-                                    (track.language.equals(requested, true) ||
-                                        track.language.substringBefore('-').equals(requested.substringBefore('-'), true))
+                                    !trackLanguage.isNullOrBlank() &&
+                                    (trackLanguage.equals(requested, true) ||
+                                        trackLanguage.substringBefore('-').equals(requested.substringBefore('-'), true))
                             }
                         }
                         val activeTrackIds = buildList {
