@@ -266,6 +266,40 @@ actual fun PlatformCastSessionEffect(
                         .build()
 
                     var remoteFailureHandled = false
+                    var selectedTracksApplied = false
+                    fun applySelectedTracks() {
+                        if (selectedTracksApplied) return
+                        val availableTracks = client.mediaInfo?.mediaTracks.orEmpty()
+                        val requestedAudioLanguage = request.selectedAudioLanguage
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                        val audioTrack = requestedAudioLanguage?.let { requested ->
+                            availableTracks.firstOrNull { track ->
+                                track.type == MediaTrack.TYPE_AUDIO &&
+                                    !track.language.isNullOrBlank() &&
+                                    (track.language.equals(requested, true) ||
+                                        track.language.substringBefore('-').equals(requested.substringBefore('-'), true))
+                            }
+                        }
+                        val activeTrackIds = buildList {
+                            audioTrack?.let { add(it.id) }
+                            subtitleTrack?.let { add(it.id) }
+                        }.distinct().toLongArray()
+                        if (activeTrackIds.isEmpty()) {
+                            if (requestedAudioLanguage != null) {
+                                Log.i(TAG, "Cast receiver has not exposed a matching audio track yet; requested language=$requestedAudioLanguage")
+                            }
+                            return
+                        }
+                        client.setActiveMediaTracks(activeTrackIds).setResultCallback { trackResult ->
+                            if (trackResult.status.isSuccess) {
+                                selectedTracksApplied = true
+                                Log.i(TAG, "Cast selected tracks activated: audio=${audioTrack?.language ?: "receiver default"}; subtitles=${subtitleTrack != null}")
+                            } else {
+                                Log.w(TAG, "Cast selected tracks could not be activated: ${trackResult.status}")
+                            }
+                        }
+                    }
                     fun handleRemoteFailure(details: String) {
                         if (remoteFailureHandled) return
                         remoteFailureHandled = true
@@ -279,7 +313,10 @@ actual fun PlatformCastSessionEffect(
                         }
 
                         override fun onStatusUpdated() {
-                            if (remoteLoadSucceeded) publishRemoteSnapshot(client)
+                            if (remoteLoadSucceeded) {
+                                publishRemoteSnapshot(client)
+                                applySelectedTracks()
+                            }
                             if (remoteLoadSucceeded &&
                                 client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                                 client.idleReason == MediaStatus.IDLE_REASON_ERROR
@@ -304,14 +341,7 @@ actual fun PlatformCastSessionEffect(
                         } else {
                             publishRemoteSnapshot(client)
                             startRemoteProgressPolling(session, client)
-                            if (subtitleTrack != null) {
-                                client.setActiveMediaTracks(longArrayOf(CAST_SUBTITLE_TRACK_ID))
-                                    .setResultCallback { trackResult ->
-                                        if (!trackResult.status.isSuccess) {
-                                            Log.w(TAG, "Cast subtitle track could not be activated: ${trackResult.status}")
-                                        }
-                                    }
-                            }
+                            applySelectedTracks()
                         }
                         if (result.status.isSuccess && (
                             client.playerState == MediaStatus.PLAYER_STATE_IDLE &&
