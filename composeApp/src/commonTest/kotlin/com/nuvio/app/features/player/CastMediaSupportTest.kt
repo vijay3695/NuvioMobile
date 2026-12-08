@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 class CastMediaSupportTest {
     @Test
     fun mapsCastCompatibleMediaExtensions() {
-        assertEquals("application/x-mpegURL", castContentTypeForUrl("https://cdn.example/master.m3u8?token=abc"))
+        assertEquals("application/x-mpegurl", castContentTypeForUrl("https://cdn.example/master.m3u8?token=abc"))
         assertEquals("application/dash+xml", castContentTypeForUrl("https://cdn.example/manifest.mpd"))
         assertEquals("video/mp4", castContentTypeForUrl("https://cdn.example/movie.mp4"))
         assertEquals("video/mp4", castContentTypeForUrl("https://cdn.example/movie.m4v"))
@@ -23,7 +23,7 @@ class CastMediaSupportTest {
     @Test
     fun usesFilenameHintForSignedExtensionlessUrls() {
         assertEquals("video/mp4", castContentTypeForUrl("https://cdn.example/play?id=123", "movie.mp4"))
-        assertEquals("application/x-mpegURL", castContentTypeForUrl("https://cdn.example/token/123", "master.m3u8"))
+        assertEquals("application/x-mpegurl", castContentTypeForUrl("https://cdn.example/token/123", "master.m3u8"))
         assertEquals("application/dash+xml", castContentTypeForUrl("https://cdn.example/manifest?id=1", "movie.mpd"))
     }
 
