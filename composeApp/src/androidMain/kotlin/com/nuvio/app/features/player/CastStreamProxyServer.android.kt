@@ -192,8 +192,15 @@ internal class CastStreamProxyServer(
             }
         }
 
+        // HLS playlists may begin with a UTF-8 BOM or harmless whitespace.
+        // A strict byte-zero check misses these extensionless provider URLs.
+        val textPrefix = runCatching {
+            String(bytes, 0, count, Charsets.UTF_8)
+                .removePrefix("\uFEFF")
+                .trimStart()
+        }.getOrDefault("")
         return when {
-            ascii(0, "#EXTM3U") -> "application/x-mpegurl"
+            textPrefix.startsWith("#EXTM3U", ignoreCase = true) -> "application/x-mpegurl"
             // DASH manifests are XML and contain an MPD root element.
             containsAscii("<MPD") || containsAscii("<mpd") -> "application/dash+xml"
             ascii(4, "ftyp") -> "video/mp4"
