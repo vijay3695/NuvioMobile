@@ -36,6 +36,36 @@ class CastMediaSupportTest {
         assertNull(castContentTypeForUrl(" https://cdn.example/movie.mp4"))
     }
     @Test
+    fun prefersProbedMimeOverOriginalUrlSuffixAfterRedirect() {
+        assertEquals(
+            "application/x-mpegurl",
+            castSelectResponseContentType(
+                isRootMediaResource = true,
+                upstreamRecognizedType = null,
+                resolvedRootType = "application/x-mpegurl",
+                urlType = "video/mp4",
+                upstreamRawType = "application/octet-stream",
+                fallbackRootType = "video/mp4",
+            ),
+        )
+    }
+
+    @Test
+    fun keepsRecognizedUpstreamMimeAheadOfProbeAndUrlHints() {
+        assertEquals(
+            "application/dash+xml",
+            castSelectResponseContentType(
+                isRootMediaResource = true,
+                upstreamRecognizedType = "application/dash+xml",
+                resolvedRootType = "video/mp4",
+                urlType = "video/mp4",
+                upstreamRawType = "application/octet-stream",
+                fallbackRootType = "video/mp4",
+            ),
+        )
+    }
+
+    @Test
     fun preservesEntityLengthForHeadResponsesWithoutBodies() {
         assertEquals(1_048_576L, castResponseEntityLength(null, "1048576"))
         assertEquals(1_048_576L, castResponseEntityLength(1_048_576L, "0"))
