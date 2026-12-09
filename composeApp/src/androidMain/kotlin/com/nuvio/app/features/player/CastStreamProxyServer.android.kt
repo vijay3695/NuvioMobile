@@ -48,9 +48,10 @@ internal class CastStreamProxyServer(
 
     fun startForReceiver(receiverAddress: InetAddress? = null): String {
         start(SOCKET_READ_TIMEOUT, false)
-        if (resolvedContentType == null) {
-            resolvedContentType = probeContentType()
-        }
+        // A URL extension is only a hint: providers frequently redirect an .mp4-looking
+        // URL to an HLS/DASH manifest (or serve extensionless signed media). Probe the
+        // actual upstream response first so the MIME sent in Cast LOAD matches the bytes.
+        resolvedContentType = probeContentType() ?: resolvedContentType
         val ip = receiverReachableAddress(receiverAddress)
             ?: run {
                 stop()
