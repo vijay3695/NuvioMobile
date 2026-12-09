@@ -495,6 +495,9 @@ kotlin {
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                implementation("org.nanohttpd:nanohttpd:2.3.1")
+                implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
+                implementation("androidx.mediarouter:mediarouter:1.7.0")
                 // Bounded-time matching for the user-written rules of Usenet sorting profiles.
                 implementation("com.google.re2j:re2j:1.8")
                 implementation("com.google.code.gson:gson:2.11.0")

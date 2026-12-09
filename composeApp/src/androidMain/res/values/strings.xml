@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Nuvio</string>
+    <!-- Replace with the 8-character ID issued when cast-receiver/receiver.html is registered. -->
+    <string name="cast_receiver_app_id">CC1AD845</string>
 </resources>

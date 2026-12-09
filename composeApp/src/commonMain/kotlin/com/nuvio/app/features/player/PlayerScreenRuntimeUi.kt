@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
@@ -222,6 +223,66 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
         if (playerSurfaceSourceUrl != null) {
+            PlatformCastSessionEffect(
+                url = playerSurfaceSourceUrl,
+                title = title,
+                positionMs = playbackSnapshot.positionMs,
+                headers = activeSourceHeaders,
+                responseHeaders = activeSourceResponseHeaders,
+                filenameHint = activeTorrentFilename ?: activeSourceFilename ?: activeStreamFilename,
+                canCast = (
+                    playerSurfaceSourceUrl.startsWith("http://", ignoreCase = true) ||
+                        playerSurfaceSourceUrl.startsWith("https://", ignoreCase = true)
+                    ) &&
+                    activeSourceAudioUrl.isNullOrBlank() &&
+                    activeStream?.behaviorHints?.clearKeys.isNullOrEmpty(),
+                wasPlaying = shouldPlay,
+                selectedAudioLanguage = serverAudioTracks.firstOrNull { it.isSelected }
+                    ?.language?.takeIf { it.isNotBlank() }
+                    ?: audioTracks.firstOrNull { it.index == selectedAudioIndex }?.language,
+                selectedSubtitleUrl = selectedAddonSubtitle?.url,
+                selectedSubtitleLanguage = selectedAddonSubtitle?.language
+                    ?: serverSubtitleTracks.firstOrNull { it.isSelected }?.language?.takeIf { it.isNotBlank() }
+                    ?: subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }?.language,
+                selectedSubtitleLabel = selectedAddonSubtitle?.display,
+                onPauseLocal = {
+                    shouldPlay = false
+                    playerController?.pause()
+                },
+                onRestoreLocal = { positionMs, resumePlayback ->
+                    val finalSnapshot = playbackSnapshot.copy(
+                        positionMs = positionMs.coerceAtLeast(0L),
+                        isPlaying = resumePlayback,
+                        isLoading = false,
+                    )
+                    playbackSnapshot = finalSnapshot
+                    playbackSnapshotKey = activePlaybackKey
+                    com.nuvio.app.features.watchprogress.WatchProgressRepository.flushPlaybackProgress(
+                        session = playbackSession,
+                        snapshot = finalSnapshot,
+                    )
+                    playerController?.seekTo(positionMs)
+                    shouldPlay = resumePlayback
+                    if (resumePlayback) playerController?.play() else playerController?.pause()
+                },
+                onRemotePlaybackSnapshot = { remoteSnapshot ->
+                    // Feed the TV's authoritative position through the same snapshot updater
+                    // as local playback so timestamps, duration fallback and derived UI state
+                    // remain consistent while the phone player is paused.
+                    val snapshot = remoteSnapshot.copy(
+                        durationMs = remoteSnapshot.durationMs.takeIf { it > 0L }
+                            ?: playbackSnapshot.durationMs,
+                    )
+                    if (updatePlaybackSnapshot(snapshot, playbackKey) && remoteSnapshot.isPlaying) {
+                        // Cast position comes from the receiver, not the paused phone player.
+                        // Persist it every 10 seconds so a process death cannot lose a long session.
+                        persistPlaybackProgressTick(minimumIntervalMs = 10_000L)
+                    }
+                },
+                onUnsupported = {
+                    NuvioToastController.show("This source cannot be played with Google Cast.")
+                },
+            )
             key(playbackKey) {
                 val active = remember { mutableStateOf(true) }
                 DisposableEffect(Unit) {

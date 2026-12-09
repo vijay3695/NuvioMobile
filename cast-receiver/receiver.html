@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nuvio Cast Receiver</title>
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  <style>
+    html,body,#status{height:100%;margin:0;background:#090b10;color:#fff;font:16px system-ui,sans-serif}
+    #status{display:grid;place-content:center;text-align:center;gap:12px}
+    #brand{font-size:30px;font-weight:700;letter-spacing:.04em}
+    #detail{color:#aab2c0;font-size:14px}
+    cast-media-player{width:100%;height:100%;--theme-hue:155}
+  </style>
+</head>
+<body>
+  <div id="status"><div id="brand">NUVIO</div><div id="detail">Ready to receive playback</div></div>
+  <cast-media-player></cast-media-player>
+  <script>
+    (() => {
+      'use strict';
+      const context = cast.framework.CastReceiverContext.getInstance();
+      const player = context.getPlayerManager();
+      const status = document.getElementById('detail');
+
+      player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, request => {
+        if (!request || !request.media || !request.media.contentId) {
+          throw new Error('Nuvio received an empty media request');
+        }
+        const contentType = request.media.contentType || 'application/octet-stream';
+        request.media.contentType = contentType;
+        status.textContent = 'Loading ' + (request.media.metadata?.metadataType || 'media');
+        return request;
+      });
+
+      player.addEventListener(cast.framework.events.EventType.ERROR, event => {
+        const code = event?.detailedErrorCode ?? event?.error?.code ?? 'unknown';
+        status.textContent = 'Playback error: ' + code;
+        console.error('[Nuvio Cast] receiver playback error', event);
+      });
+      player.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPLETE, () => {
+        status.textContent = 'Playing';
+      });
+      player.addEventListener(cast.framework.events.EventType.PLAYER_STATE_CHANGED, event => {
+        if (event?.playerState === cast.framework.messages.PlayerState.PLAYING) {
+          status.textContent = 'Playing';
+        }
+      });
+
+      context.start();
+    })();
+  </script>
+</body>
+</html>
