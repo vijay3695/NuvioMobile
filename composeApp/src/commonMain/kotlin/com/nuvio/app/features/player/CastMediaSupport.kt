@@ -39,6 +39,25 @@ internal fun castResponseEntityLength(bodyLength: Long?, contentLengthHeader: St
         ?: -1L
 
 
+/**
+ * Selects the MIME type for a relayed response. The probed root response describes
+ * the bytes after redirects; it must outrank the original URL suffix (which may lie).
+ */
+internal fun castSelectResponseContentType(
+    isRootMediaResource: Boolean,
+    upstreamRecognizedType: String?,
+    resolvedRootType: String?,
+    urlType: String?,
+    upstreamRawType: String?,
+    fallbackRootType: String?,
+): String =
+    upstreamRecognizedType
+        ?: (if (isRootMediaResource) resolvedRootType else null)
+        ?: urlType
+        ?: upstreamRawType
+        ?: (if (isRootMediaResource) fallbackRootType else null)
+        ?: "application/octet-stream"
+
 /** MIME type for an out-of-band subtitle that the Default Media Receiver can render. */
 internal fun castSubtitleContentTypeForUrl(url: String): String? {
     val extension = url.substringBefore('#').substringBefore('?')
