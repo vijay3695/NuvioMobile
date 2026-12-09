@@ -239,11 +239,17 @@ internal class CastStreamProxyServer(
      */
     private fun responseContentType(upstream: okhttp3.Response, target: String): String {
         val isRootMediaResource = target == sourceUrl
-        return normalizeCastMimeType(upstream.header("Content-Type"))
-            ?: castContentTypeForUrl(target)
-            ?: (if (isRootMediaResource) resolvedContentType else null)
-            ?: upstream.header("Content-Type")?.substringBefore(';')?.trim()
-            ?: (if (isRootMediaResource) fallbackContentType else "application/octet-stream")
+        val rawContentType = upstream.header("Content-Type")?.substringBefore(';')?.trim()
+        return castSelectResponseContentType(
+            isRootMediaResource = isRootMediaResource,
+            upstreamRecognizedType = normalizeCastMimeType(rawContentType),
+            // This probe follows redirects and sniffs the actual bytes. Prefer it over
+            // the source URL extension, which may describe only the pre-redirect URL.
+            resolvedRootType = if (isRootMediaResource) resolvedContentType else null,
+            urlType = castContentTypeForUrl(target),
+            upstreamRawType = rawContentType,
+            fallbackRootType = if (isRootMediaResource) fallbackContentType else null,
+        )
     }
 
     private fun proxyRequest(session: IHTTPSession, target: String, forceWebVtt: Boolean = false): Response {
