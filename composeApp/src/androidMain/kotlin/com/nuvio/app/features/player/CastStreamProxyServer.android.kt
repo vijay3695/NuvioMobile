@@ -146,10 +146,17 @@ internal class CastStreamProxyServer(
             return try {
                 client.newCall(builder.method(method, null).build()).execute().use { response ->
                     Log.i(TAG, "Cast MIME probe: method=$method status=${response.code} contentType=${response.header("Content-Type") ?: "missing"}")
-                    normalizeCastMimeType(response.header("Content-Type"))
+                    // Prefer recognizable bytes over a stale/misconfigured Content-Type.
+                    // Some CDNs redirect signed .mp4 URLs to HLS while retaining video/mp4.
+                    val sniffedType = if (method == "GET") {
+                        sniffCastMimeType(response.body?.byteStream())
+                    } else {
+                        null
+                    }
+                    sniffedType
+                        ?: normalizeCastMimeType(response.header("Content-Type"))
                         ?: response.header("Content-Disposition")
                             ?.let(::mimeTypeFromContentDisposition)
-                        ?: if (method == "GET") sniffCastMimeType(response.body?.byteStream()) else null
                 }
             } catch (_: Exception) {
                 null
